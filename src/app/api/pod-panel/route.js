@@ -1,3 +1,6 @@
+import { enrichOrderDestinationRemarks } from '@/lib/approvedDestinationRemarks';
+import { destinationLabel } from '@/lib/destination.mjs';
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
 import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
 import { withBranchAccess } from '@/lib/branchAccess';
 import { NextResponse } from "next/server";
@@ -107,7 +110,7 @@ function errorResponse(error, fallbackMessage) {
     return fail(Object.values(error.errors).map((e) => e.message).join(", "), 400);
   }
   if (error?.name === "CastError") return fail(`Invalid value for ${error.path}`, 400);
-  return fail(error?.message || fallbackMessage, 500);
+  return fail(error?.message || fallbackMessage, error?.status || 500);
 }
 
 // Only keep a POD file reference that is safe AND belongs to this tenant.
@@ -366,6 +369,7 @@ async function branchHandlerGET(req) {
       if (!isValidObjectId(id)) return fail("Invalid POD ID format", 400);
       const pod = await POD.findOne(companyScopeFilter(user, { _id: id })).lean();
       if (!pod) return fail("POD not found", 404);
+      await enrichOrderDestinationRemarks(user, [pod], "purchaseOrders");
       return json({ success: true, data: pod });
     }
 
@@ -373,6 +377,7 @@ async function branchHandlerGET(req) {
     if (podNo) {
       const pod = await POD.findOne(companyScopeFilter(user, { podNo: String(podNo) })).lean();
       if (!pod) return fail("POD not found", 404);
+      await enrichOrderDestinationRemarks(user, [pod], "purchaseOrders");
       return json({ success: true, data: pod });
     }
 
@@ -467,6 +472,7 @@ async function branchHandlerGET(req) {
         };
       };
 
+      await enrichOrderDestinationRemarks(user, pods, "purchaseOrders");
       const tableData = pods.map((pod) => {
         const orders = pod.purchaseOrders || [];
         const first = orders[0];
@@ -487,8 +493,7 @@ async function branchHandlerGET(req) {
           state: first?.state || "",
           district: first?.district || "",
           from: first?.from || "",
-          to: first?.to || "",
-          locationRemark: first?.locationRemark || "",
+          to: unique(orders.map(row => destinationLabel(row, ""))).join(", "),
           weight: Math.round(orders.reduce((sum, o) => sum + num(o.weight), 0) * 1000) / 1000,
           unloading: summary.unloading,
           podUpload: summary.podUpload,
@@ -671,7 +676,10 @@ async function branchHandlerPOST(req) {
       createdBy: user.id,
     });
 
-    pod = await saveNumberedDocument(pod, session => getNextPODNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session), ["podNo", "header.podNo"], { validateBeforeSave: !isDraftSave }); // totals + final balance are computed in the pre-save hook
+    pod = await saveNumberedDocument(pod, async session => {
+      await assertPanelSourceAvailable(user, 'pod', pod, session, { allowMultiple: ALLOW_MULTIPLE_PODS_PER_PURCHASE });
+      return getNextPODNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ["podNo", "header.podNo"], { validateBeforeSave: !isDraftSave }); // totals + final balance are computed in the pre-save hook
 
     if (!isDraftSave && pod.podStatus === 'Pending') {
       await notifyModuleApprovers({
@@ -744,6 +752,7 @@ async function branchHandlerPUT(req) {
     const pod = await POD.findOne(companyScopeFilter(user, { _id: id }));
     if (!pod) return fail("POD not found", 404);
 
+    const sourceBeforeEdit = pod.toObject({ depopulate: true });
     const saveMode = body.saveMode;
     const wasDraft = !!pod.isDraft || pod.podStatus === 'Draft';
     if (saveMode && !['draft', 'submit'].includes(saveMode)) return fail("Invalid saveMode", 400);
@@ -924,7 +933,7 @@ async function branchHandlerPUT(req) {
       pod.podStatus = 'Draft';
       pod.paymentStatus = 'Draft';
     }
-    await pod.save({ validateBeforeSave: saveMode !== 'draft' }); // totals + final balance are computed in the pre-save hook
+    await withPanelSourceGuard(user, 'pod', pod, sourceBeforeEdit, session => pod.save({ validateBeforeSave: saveMode !== 'draft', session }), { allowMultiple: ALLOW_MULTIPLE_PODS_PER_PURCHASE }); // totals + final balance are computed in the pre-save hook
 
     if (saveMode === 'submit' && wasDraft) {
       await notifyModuleApprovers({

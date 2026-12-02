@@ -2147,7 +2147,7 @@ export default function ApproveConsignmentNote() {
               <span class="info-label">From:</span>
               <span class="info-value"><strong>${header.from || 'DIGHODE'}</strong></span>
               <span class="info-label">To:</span>
-              <span class="info-value"><strong>${header.to || 'DHULE'}</strong></span>
+              <span class="info-value"><strong>${String(destinationLabel(header, '')).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</strong></span>
             </div>
 
             <!-- LC Status & LR Type -->
@@ -2692,7 +2692,7 @@ export default function ApproveConsignmentNote() {
                   <InfoRow label="Party Name" value={header.partyName} />
                   <InfoRow label="LC Status" value={header.lcStatus} />
                   <InfoRow label="LR Type" value={header.lrType} />
-                  <InfoRow label="From - To" value={`${header.from} → ${header.to}`} />
+                  <InfoRow label="From - To" value={`${header.from} → ${destinationLabel(header, header.to)}`} />
                   {header.subCompanyName && (
                     <InfoRow label="Sub-Company" value={`${header.subCompanyName} (${header.subCompanyCode})`} />
                   )}

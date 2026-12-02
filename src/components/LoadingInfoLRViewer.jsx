@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { destinationLabel } from "@/lib/destination.mjs";
 import { buildLRHtml, getBusinessInfo, recordAndPrintLR } from "@/lib/lrPrintTemplate";
 
 /**
@@ -129,7 +130,7 @@ export function RowCard({ row, index, mode, locked, approvalsBlocked, children }
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-600">
                         {row.orderNo ? `Order ${row.orderNo}` : "Order"}
-                        {row.to ? ` · To ${row.to}` : ""}
+                        {destinationLabel(row, "") ? ` · To ${destinationLabel(row, "")}` : ""}
                         {row.weight ? ` · ${row.weight} MT` : ""}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1">

@@ -2358,6 +2358,8 @@
 
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { destinationLabel } from '@/lib/destination.mjs';
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -2379,10 +2381,12 @@ export default function OrderPanelList() {
   const [searchTerm, setSearchTerm] = useState('');
 
   const MODULE_NAME = 'Order Panel';
+  const showDeleted = filterStatus === 'Deleted';
   const canAccessOrderPanel = canView(MODULE_NAME) || canCreate(MODULE_NAME) || canEdit(MODULE_NAME) || canApprove(MODULE_NAME);
 
   // Fetch orders
   const fetchOrders = useCallback(async () => {
+    window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
     setLoading(true);
     setError(null);
     try {
@@ -2695,6 +2699,7 @@ export default function OrderPanelList() {
 
   // Filter orders
   const filteredOrders = orders.filter(order => {
+    if (showDeleted || order.isDeleted) return false;
     if (filterStatus !== 'all' && order.panelStatus !== filterStatus) {
       return false;
     }
@@ -2849,7 +2854,7 @@ export default function OrderPanelList() {
             <label className="text-sm font-medium text-slate-600">Status:</label>
             <select
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
+              onChange={(e) => { setFilterStatus(e.target.value); setSelectedOrders([]); }}
               className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500"
             >
               <option value="all">All</option>
@@ -2859,6 +2864,7 @@ export default function OrderPanelList() {
               <option value="Completed">Completed</option>
               <option value="Cancelled">Cancelled</option>
               <option value="Rejected">Rejected</option>
+              <option value="Deleted">Deleted</option>
             </select>
           </div>
 
@@ -2895,6 +2901,7 @@ export default function OrderPanelList() {
                       type="checkbox"
                       checked={selectedOrders.length === selectableOrdersCount && selectableOrdersCount > 0}
                       onChange={handleSelectAll}
+                      disabled={showDeleted}
                       className="w-4 h-4 rounded border-slate-300 text-yellow-600 focus:ring-yellow-500"
                       title="Select all approved orders not used in Vehicle Negotiation"
                     />
@@ -2916,6 +2923,7 @@ export default function OrderPanelList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="order" search={searchTerm} onRestored={fetchOrders} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="15" className="px-4 py-12 text-center">
@@ -3150,12 +3158,13 @@ export default function OrderPanelList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {filteredOrders.length > 0 && (
+          {!showDeleted && filteredOrders.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-sm text-slate-600">
               <span>
                 Showing {filteredOrders.length} of {orders.length} order{orders.length !== 1 ? 's' : ''}

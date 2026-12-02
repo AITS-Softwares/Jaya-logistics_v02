@@ -800,6 +800,8 @@
 
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { usePermission } from "../hooks/usePermission";
@@ -838,10 +840,18 @@ export default function LoadingPanelList() {
   });
 
   const MODULE_NAME = 'Loading Info';
+  const showDeleted = filters.status === 'Deleted';
   const canManageOrderRows = canCreate('Order Panel') || canEdit('Order Panel') || canApprove('Order Panel');
 
   // Fetch panels - wrapped in useCallback to prevent infinite re-renders
   const fetchPanels = useCallback(async () => {
+    if (filters.status === 'Deleted') {
+      setPanels([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -877,7 +887,7 @@ export default function LoadingPanelList() {
       setPendingVnns([]);
       if (filters.status) params.append('status', filters.status);
 
-      const res = await fetch(`/api/loading-panel?${params.toString()}&includeDeleted=true`, {
+      const res = await fetch(`/api/loading-panel?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -1158,6 +1168,7 @@ export default function LoadingPanelList() {
                 <option value="Completed">Completed</option>
                 <option value="Cancelled">Cancelled</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-3">
@@ -1212,6 +1223,7 @@ export default function LoadingPanelList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="loading" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchPanels} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="14" className="px-4 py-12 text-center">
@@ -1375,12 +1387,13 @@ export default function LoadingPanelList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {(filters.status === 'Pending to Create' ? pendingVnns.length : panels.length) > 0 && (
+          {!showDeleted && (filters.status === 'Pending to Create' ? pendingVnns.length : panels.length) > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {filters.status === 'Pending to Create' ? pendingVnns.length : panels.length} {filters.status === 'Pending to Create' ? 'pending record' : 'loading entr'}{(filters.status === 'Pending to Create' ? pendingVnns.length : panels.length) !== 1 ? 's' : ''} found
             </div>

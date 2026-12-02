@@ -920,6 +920,8 @@
 
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { usePermission } from "../hooks/usePermission";
@@ -944,10 +946,18 @@ export default function AdvancePaymentList() {
   });
 
   const MODULE_NAME = 'Advance Payment';
+  const showDeleted = filters.status === 'Deleted';
   const showPendingToCreate = filters.status === 'Pending to Create';
 
   // Fetch payments - wrapped in useCallback to prevent infinite re-renders
   const fetchPayments = useCallback(async () => {
+    if (filters.status === 'Deleted') {
+      setPayments([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -1333,6 +1343,7 @@ export default function AdvancePaymentList() {
                 <option value="Paid">Paid</option>
                 <option value="Completed">Completed</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-3 flex gap-2">
@@ -1378,6 +1389,7 @@ export default function AdvancePaymentList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="advance" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchPayments} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="14" className="px-4 py-12 text-center">
@@ -1543,12 +1555,13 @@ export default function AdvancePaymentList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {payments.length > 0 && (
+          {!showDeleted && payments.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {payments.length} advance payment{payments.length !== 1 ? 's' : ''} found
             </div>

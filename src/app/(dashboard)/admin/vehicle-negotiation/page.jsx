@@ -1,6 +1,8 @@
 
 
 "use client";
+
+import DeletedRecordRows from "@/components/DeletedRecordRows";
 import VnnPdiCell from '@/components/VnnPdiCell';
 
 import { FiClock, FiTruck } from 'react-icons/fi';
@@ -33,10 +35,18 @@ export default function VehicleNegotiationList() {
   });
 
   const MODULE_NAME = 'Vehicle Negotiation';
+  const showDeleted = filters.approvalStatus === 'Deleted';
   const showPendingToCreate = filters.approvalStatus === 'Pending to Create';
 
   // Fetch negotiations - wrapped in useCallback to prevent infinite re-renders
   const fetchNegotiations = useCallback(async () => {
+    if (filters.approvalStatus === 'Deleted') {
+      setNegotiations([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -328,11 +338,14 @@ export default function VehicleNegotiationList() {
                 <option value="Reject">Reject</option>
                 <option value="Cancelled">Cancelled</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-2">
               <select
                 value={filters.memoStatus}
+                disabled={showDeleted}
+                title={showDeleted ? 'Memo status does not apply to deleted records' : undefined}
                 onChange={(e) => handleFilterChange('memoStatus', e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:border-yellow-500 focus:ring-2 focus:ring-yellow-200"
               >
@@ -399,6 +412,7 @@ export default function VehicleNegotiationList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="vnn" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchNegotiations} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="12" className="px-4 py-12 text-center">
@@ -533,12 +547,13 @@ export default function VehicleNegotiationList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {negotiations.length > 0 && (
+          {!showDeleted && negotiations.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {negotiations.length} negotiation{negotiations.length !== 1 ? 's' : ''} found
             </div>

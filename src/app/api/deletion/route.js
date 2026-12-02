@@ -5,6 +5,7 @@ import { hasPermission, verifyToken } from '@/lib/auth';
 import { TYPES } from '@/lib/deletion/linkGraph';
 import { deleteRecord, previewDeletion, restoreRecord } from '@/lib/deletion/handler';
 import { isDeletionAdmin } from '@/lib/deletion/rules';
+import { deletedListProjection, deletedListQuery, presentDeletedRecord } from '@/lib/deletion/listPresentation.mjs';
 
 function send(result) {
   return NextResponse.json(result.body, { status: result.status });
@@ -56,10 +57,15 @@ async function branchHandlerGET(req) {
     return NextResponse.json({ success: false, message: 'Select an operating company first.' }, { status: 403 });
   }
   if (!access.accessAllBranches) filter.owningBranchIds = { $in: access.branchIds };
-  // Read metadata only. Deleted records must never enter transaction lookups or actions.
-  const projection = { _id: 1, [entry.no]: 1, deletedAt: 1, deleteReason: 1, deleteRootType: 1, deleteRootNo: 1 };
-  const data = await entry.Model.collection.find(filter, { projection }).sort({ deletedAt: -1 }).limit(500).toArray();
-  return NextResponse.json({ success: true, data, canRestore: isDeletionAdmin(user) }, { headers: { 'Cache-Control': 'private, no-store' } });
+  // Display-only history: deleted records never enter transaction lookups or actions.
+  const { query, page: requestedPage, pageSize } = deletedListQuery(type, url.searchParams);
+  const listFilter = { ...filter, ...query };
+  const total = await entry.Model.collection.countDocuments(listFilter);
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
+  const docs = await entry.Model.collection.find(listFilter, { projection: deletedListProjection(type) })
+    .sort({ deletedAt: -1, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).toArray();
+  const data = docs.map((doc) => presentDeletedRecord(type, doc, entry.no));
+  return NextResponse.json({ success: true, data, total, page, pageSize, canRestore: Boolean(isDeletionAdmin(user)) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export const DELETE = withBranchAccess(branchHandlerDELETE);

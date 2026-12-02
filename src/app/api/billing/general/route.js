@@ -1,3 +1,5 @@
+import { destinationLabel } from '@/lib/destination.mjs';
+import { enrichLrDestinationRemarks } from '@/lib/approvedDestinationRemarks';
 import { withBranchAccess } from '@/lib/branchAccess';
 import { NextResponse } from "next/server";
 import connectDb from "@/lib/db";
@@ -158,6 +160,7 @@ async function branchHandlerPOST(req) {
       .lean();
 
     // Client filter: only this customer's LRs
+    await enrichLrDestinationRemarks(user, consignmentNotes);
     let clientNotes = consignmentNotes;
     if (clientId || clientName) {
       const customer = clientId
@@ -269,7 +272,7 @@ async function branchHandlerPOST(req) {
         lrNo: note.lrNo || 'N/A',
         vehicleNo: note.header?.vehicleNo || 'N/A',
         from: note.header?.from || 'N/A',
-        to: String(orderRow?.locationRemark || '').trim() || note.header?.to || 'N/A',
+        to: destinationLabel(note.header, 'N/A'), locationRemark: note.header?.locationRemark || '',
         district: orderRow?.districtName || orderRow?.district || note.header?.district || '',
         partyName: note.header?.partyName || note.consignor?.name || 'N/A',
         productName: productNames || 'General Cargo',

@@ -83,7 +83,7 @@ export function makeHarness() {
   const env = {
     ...loading, ...presentation, ...permissions, ...packs, ...weight, ...photos, ...cancellation, ...loadingSync,
     console: { ...console, log() {}, error(message, error) { if (error?.status >= 400 && error?.status < 500) return; console.error(message, error); } },
-    mongoose: { ...odm, startSession: async () => ({ withTransaction: async work => work(), endSession: async () => {} }) },
+    mongoose: { ...odm, connection: { transaction: async work => work({}) }, startSession: async () => ({ withTransaction: async work => work(), endSession: async () => {} }) },
     NextResponse: { json: (body, options = {}) => ({ ...body, status: options.status || 200 }) },
     connectDb: async () => {}, dbConnect: async () => {}, withBranchAccess: handler => handler,
     getTokenFromHeader: req => req.actor?.id, verifyJWT: token => identities.get(token), verifyToken: req => req.actor,
@@ -120,6 +120,7 @@ export function makeHarness() {
   const authSource = fs.readFileSync('src/lib/auth.js', 'utf8');
   const declarations = authAst.program.body.map(node => node.declaration || node).filter(node => node.type === 'FunctionDeclaration' && ['hasPermission', 'hasAnyPermission', 'withAuth'].includes(node.id.name));
   Object.assign(env, new Function('verifyToken', declarations.map(node => authSource.slice(node.start, node.end)).join('\n') + '\nreturn { hasPermission, hasAnyPermission, withAuth };')(env.verifyToken));
+  Object.assign(env, compile('src/lib/panelSourceExclusivity.js', ['assertPanelSourceAvailable', 'withPanelSourceGuard']));
   Object.assign(env, compile('src/lib/workflowNotifications.js', ['notifyModulePermissionUsers', 'notifyModuleApprovers', 'notifyModuleDecision', 'notifyModuleCreateUsers']));
   const request = (actor, body = {}) => ({ actor, url: 'http://offline.test/api', json: async () => structuredClone(body) });
   const fixtures = {};

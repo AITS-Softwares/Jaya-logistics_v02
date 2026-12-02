@@ -1,3 +1,4 @@
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
 import { assertSourcesCurrent, captureSourceDependencies, recordApprovedRevision } from '@/lib/reapprovalService';
 import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
 // app/api/purchase-panel/route.js
@@ -818,7 +819,10 @@ async function branchHandlerPOST(req) {
     }
 
     await captureSourceDependencies('purchase', purchase, user.companyId, { save: false });
-    purchase = await saveNumberedDocument(purchase, session => getNextPurchaseNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session), ["purchaseNo", "header.purchaseNo"], { validateBeforeSave: !isDraftSave });
+    purchase = await saveNumberedDocument(purchase, async session => {
+      await assertPanelSourceAvailable(user, 'purchase', purchase, session);
+      return getNextPurchaseNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ["purchaseNo", "header.purchaseNo"], { validateBeforeSave: !isDraftSave });
     if (!isDraftSave && purchase.approval?.status === 'Pending') {
       await notifyModuleApprovers({ user, module: 'Purchase Panel', panelLabel: 'Purchase Panel',
         reference: purchase.purchaseNo, url: `/admin/Purchase-Panel/${purchase._id}` });
@@ -913,6 +917,7 @@ async function branchHandlerPUT(req) {
       }, { status: 404 });
     }
 
+    const sourceBeforeEdit = purchase.toObject({ depopulate: true });
     const saveMode = body.saveMode;
     const correctionOpen = purchase.reapprovalState === 'unlocked' && !purchase.upstreamPending?.length;
     if (purchase.upstreamPending?.length || ['blockedByUpstream', 'syncFailed', 'pendingApproval', 'pendingReapproval'].includes(purchase.reapprovalState)) return NextResponse.json({success:false,message:'Finish the upstream review or the current Purchase approval before editing this record.'},{status:409});
@@ -1154,7 +1159,7 @@ async function branchHandlerPUT(req) {
       purchase.reapprovalState = saveMode === 'submit' ? 'pendingApproval' : 'unlocked';
     }
     await captureSourceDependencies('purchase', purchase, user.companyId, { save: false });
-    await purchase.save({ validateBeforeSave: saveMode !== 'draft' });
+    await withPanelSourceGuard(user, 'purchase', purchase, sourceBeforeEdit, session => purchase.save({ validateBeforeSave: saveMode !== 'draft', session }));
     if (saveMode === 'submit') {
       await notifyModuleApprovers({
         user, module: 'Purchase Panel', panelLabel: 'Purchase Panel',

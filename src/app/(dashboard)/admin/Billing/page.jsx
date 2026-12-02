@@ -6534,7 +6534,7 @@ function GeneralBillingComponent({ branches, clients, loadingBranches, loadingCl
                   <td className="px-3 py-2 border font-medium text-emerald-700">{item.lrNo || "-"}</td>
                   <td className="px-3 py-2 border">{item.vehicleNo || "-"}</td>
                   <td className="px-3 py-2 border">{item.from || "-"}</td>
-                  <td className="px-3 py-2 border">{item.locationRemark || item.to || "-"}</td>
+                  <td className="px-3 py-2 border">{destinationLabel(item, item.to || "-")}</td>
                   <td className="px-3 py-2 border">{item.district || "-"}</td>
                   <td className="px-3 py-2 border">{item.orderType || "N/A"}</td>
                   <td className="px-3 py-2 border">{item.plantCode || "-"}</td>

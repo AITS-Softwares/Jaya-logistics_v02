@@ -1,3 +1,4 @@
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
 import { reconcileOrderCancellations } from '@/lib/reconcileOrderCancellations';
 import { panelApprovalStatus } from '@/lib/reapprovalPresentation.mjs';
 import { loadingSubmissionError } from '@/lib/loadingPhotoPolicy.mjs';
@@ -1566,7 +1567,7 @@ async function branchHandlerGET(req) {
     }
 
     // Default format (simple list)
-    if (format === 'table') {
+    {
       const formattedPanels = loadingPanels.map(panel => {
         // Calculate VL photo count
         const vlPhotos = [
@@ -1636,11 +1637,6 @@ async function branchHandlerGET(req) {
         data: formattedPanels
       }, { status: 200 });
     }
-
-    return NextResponse.json({
-      success: true,
-      data: formattedPanels
-    }, { status: 200 });
 
   } catch (error) {
     console.error("❌ GET /loading-panel error:", error);
@@ -2112,7 +2108,10 @@ async function branchHandlerPOST(req) {
     loadingPanelData.vftUploads.approval = '';
     // Create and save
     let newLoadingPanel = new LoadingPanel(loadingPanelData);
-    const savedPanel = await saveNumberedDocument(newLoadingPanel, session => getNextLoadingNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session), ["vehicleArrivalNo"], { validateBeforeSave: !isDraftSave });
+    const savedPanel = await saveNumberedDocument(newLoadingPanel, async session => {
+      await assertPanelSourceAvailable(user, 'loading', newLoadingPanel, session);
+      return getNextLoadingNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ["vehicleArrivalNo"], { validateBeforeSave: !isDraftSave });
     await syncOperationalDriverProfile({
       companyId: user.companyId,
       driverName: savedPanel.vehicleInfo?.driverName,
@@ -2161,7 +2160,7 @@ async function branchHandlerPOST(req) {
     return NextResponse.json({
       success: false,
       message: `Failed to create loading panel: ${error.message}`
-    }, { status: 500 });
+    }, { status: error.status || 500 });
   }
 }
 
@@ -2204,6 +2203,7 @@ async function branchHandlerPUT(req) {
       }, { status: 404 });
     }
 
+    const sourceBeforeEdit = existingPanel.toObject({ depopulate: true });
     existingPanel.loadingWorkflow = loadingWorkflowForReview(existingPanel);
 
     if (existingPanel.upstreamPending?.length || existingPanel.reapprovalState === 'blockedByUpstream') {
@@ -2482,11 +2482,11 @@ async function branchHandlerPUT(req) {
 
     updateData.updatedAt = new Date();
 
-    const updatedPanel = await LoadingPanel.findOneAndUpdate(
+    const updatedPanel = await withPanelSourceGuard(user, 'loading', { ...sourceBeforeEdit, ...updateData }, sourceBeforeEdit, session => LoadingPanel.findOneAndUpdate(
       companyScopeFilter(user, { _id: id }),
       { $set: updateData },
-      { new: true, runValidators: saveMode !== 'draft' }
-    );
+      { new: true, runValidators: saveMode !== 'draft', session }
+    ));
     await syncOperationalDriverProfile({
       companyId: user.companyId,
       driverName: updatedPanel.vehicleInfo?.driverName,
@@ -2531,7 +2531,7 @@ async function branchHandlerPUT(req) {
     return NextResponse.json({
       success: false,
       message: `Failed to update loading panel: ${error.message}`
-    }, { status: 500 });
+    }, { status: error.status || 500 });
   }
 }
 

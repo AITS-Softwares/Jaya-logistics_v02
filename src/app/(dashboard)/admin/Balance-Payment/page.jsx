@@ -788,6 +788,8 @@
 
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { destinationLabel } from '@/lib/destination.mjs';
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -813,10 +815,18 @@ export default function BalancePaymentList() {
   });
 
   const MODULE_NAME = 'Balance-Payment';
+  const showDeleted = filters.status === 'Deleted';
   const showPendingToCreate = filters.status === 'Pending to Create';
 
   // Fetch payments - wrapped in useCallback to prevent infinite re-renders
   const fetchPayments = useCallback(async () => {
+    if (filters.status === 'Deleted') {
+      setPayments([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -1167,6 +1177,7 @@ export default function BalancePaymentList() {
                 <option value="Completed">Completed</option>
                 <option value="Paid">Paid</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-2 flex gap-2">
@@ -1211,6 +1222,7 @@ export default function BalancePaymentList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-yellow-200">
+                {showDeleted ? (<DeletedRecordRows type="balance" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchPayments} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="24" className="px-4 py-12 text-center">
@@ -1369,10 +1381,11 @@ export default function BalancePaymentList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
-          {payments.length > 0 && (
+          {!showDeleted && payments.length > 0 && (
             <div className="px-4 py-3 bg-yellow-50 border-t border-yellow-200 text-sm text-slate-600">
               Total {payments.length} balance payment{payments.length !== 1 ? 's' : ''} found
             </div>

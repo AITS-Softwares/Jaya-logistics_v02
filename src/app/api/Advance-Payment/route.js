@@ -1,3 +1,5 @@
+import { enrichOrderDestinationRemarks } from '@/lib/approvedDestinationRemarks';
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
 import { recordPaymentSettlement } from '@/lib/paymentConfirmationRules.mjs';
 import { maybeSendPaymentConfirmation } from '@/lib/paymentConfirmationService';
 import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
@@ -1798,6 +1800,7 @@ async function branchHandlerGET(req) {
         : await PurchasePanel.findOne(companyScopeFilter(user, { purchaseNo: payment.purchaseNo })).lean();
       const warehouseDeduction = await liveWarehouseDeduction(user, sourcePurchase);
 
+      await enrichOrderDestinationRemarks(user, [payment], "orderRows");
       return NextResponse.json({
         success: true,
         data: { ...payment, warehouseDeduction }
@@ -1815,6 +1818,7 @@ async function branchHandlerGET(req) {
         }, { status: 404 });
       }
 
+      if (payment) await enrichOrderDestinationRemarks(user, [payment], "orderRows");
       return NextResponse.json({
         success: true,
         data: payment
@@ -1829,6 +1833,7 @@ async function branchHandlerGET(req) {
 
       console.log("✅ Found payment:", payment ? payment.paymentNo : "NOT FOUND");
 
+      if (payment) await enrichOrderDestinationRemarks(user, [payment], "orderRows");
       return NextResponse.json({
         success: true,
         data: payment || null,
@@ -2154,7 +2159,10 @@ async function branchHandlerPOST(req) {
     });
 
     recordPaymentSettlement('advance', advancePayment, user, hasPermission(user, 'approve'));
-    advancePayment = await saveNumberedDocument(advancePayment, session => getNextAdvancePaymentNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session), ["paymentNo"], { validateBeforeSave: !isDraftSave });
+    advancePayment = await saveNumberedDocument(advancePayment, async session => {
+      await assertPanelSourceAvailable(user, 'advance', advancePayment, session);
+      return getNextAdvancePaymentNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ["paymentNo"], { validateBeforeSave: !isDraftSave });
     paymentEmailResult = await maybeSendPaymentConfirmation('advance', advancePayment, user);
     if (!isDraftSave && advancePayment.paymentDetails?.paymentStatus === 'Pending') {
       await notifyModuleApprovers({ user, module: 'Advance Payment', panelLabel: 'Advance Payment',
@@ -2327,6 +2335,7 @@ async function branchHandlerPUT(req) {
       return paymentReply({ success: true, message: 'Payment status updated successfully.', data: { _id: payment._id, paymentNo: payment.paymentNo, paymentStatus: nextStatus } });
     }
 
+    const sourceBeforeEdit = payment.toObject({ depopulate: true });
     const previouslyApproved = payment.paymentDetails?.paymentStatus === 'Approved';
     const previousMaterial = JSON.stringify(advanceMaterialProjection(payment));
 
@@ -2509,7 +2518,7 @@ async function branchHandlerPUT(req) {
       payment.status = 'Pending';
     }
     recordPaymentSettlement('advance', payment, user, hasPermission(user, 'approve'));
-    await payment.save({ validateBeforeSave: saveMode !== 'draft' });
+    await withPanelSourceGuard(user, 'advance', payment, sourceBeforeEdit, session => payment.save({ validateBeforeSave: saveMode !== 'draft', session }));
     paymentEmailResult = await maybeSendPaymentConfirmation('advance', payment, user);
     await syncPodAdvanceForPurchase(user, payment.purchaseNo);
 

@@ -1,3 +1,4 @@
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
 import { reconcileOrderCancellations } from '@/lib/reconcileOrderCancellations';
 import { panelApprovalStatus } from '@/lib/reapprovalPresentation.mjs';
 import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
@@ -1696,7 +1697,10 @@ async function branchHandlerPOST(req) {
       status: 'Active'
     });
 
-    newPricingPanel = await saveNumberedDocument(newPricingPanel, session => getNextPricingSerialNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session), ["pricingSerialNo", "header.pricingSerialNo"], { validateBeforeSave: !isDraftSave });
+    newPricingPanel = await saveNumberedDocument(newPricingPanel, async session => {
+      await assertPanelSourceAvailable(user, 'pricing', newPricingPanel, session);
+      return getNextPricingSerialNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ["pricingSerialNo", "header.pricingSerialNo"], { validateBeforeSave: !isDraftSave });
     await captureSourceDependencies('pricing', newPricingPanel, user.companyId);
 
     return NextResponse.json({
@@ -1729,7 +1733,7 @@ async function branchHandlerPOST(req) {
     return NextResponse.json({
       success: false,
       message: error.message || "Failed to create pricing panel"
-    }, { status: 500 });
+    }, { status: error.status || 500 });
   }
 }
 
@@ -1778,6 +1782,7 @@ async function branchHandlerPUT(req) {
       }, { status: 404 });
     }
 
+    const sourceBeforeEdit = pricingPanel.toObject({ depopulate: true });
     if (pricingPanel.upstreamPending?.length || pricingPanel.reapprovalState === 'blockedByUpstream') {
       return NextResponse.json({ success: false, message: 'This Pricing Panel is blocked while an upstream correction is in progress.' }, { status: 409 });
     }
@@ -1982,7 +1987,7 @@ async function branchHandlerPUT(req) {
       catch (staleError) { return NextResponse.json({ success: false, message: staleError.message }, { status: staleError.status || 409 }); }
     }
     if (isReapprovalEdit) pricingPanel.reapprovalState = saveMode === 'submit' ? 'pendingApproval' : 'unlocked';
-    await pricingPanel.save({ validateBeforeSave: saveMode !== 'draft' });
+    await withPanelSourceGuard(user, 'pricing', pricingPanel, sourceBeforeEdit, session => pricingPanel.save({ validateBeforeSave: saveMode !== 'draft', session }));
     await captureSourceDependencies('pricing', pricingPanel, user.companyId);
     if (saveMode === 'submit') {
       await notifyModuleApprovers({
@@ -2027,7 +2032,7 @@ async function branchHandlerPUT(req) {
     return NextResponse.json({
       success: false,
       message: error.message || "Failed to update pricing panel"
-    }, { status: 500 });
+    }, { status: error.status || 500 });
   }
 }
 

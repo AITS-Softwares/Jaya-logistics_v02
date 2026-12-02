@@ -1,3 +1,7 @@
+import { enrichOrderDestinationRemarks } from '@/lib/approvedDestinationRemarks';
+import { destinationLabel } from '@/lib/destination.mjs';
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
+import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
 // // import { NextResponse } from "next/server";
 // // import connectDb from "@/lib/db";
 // // import BalancePayment from "./BalancePayment";
@@ -1031,6 +1035,7 @@ async function branchHandlerGET(req) {
           console.error("Breakdown lookup failed:", e?.message || e);
         }
       }
+      await enrichOrderDestinationRemarks(user, [payment], "orderRows");
       return NextResponse.json({ success: true, data: { ...payment, breakdown } });
     }
 
@@ -1060,6 +1065,7 @@ async function branchHandlerGET(req) {
 
       const payments = await BalancePayment.find(companyScopeFilter(user, query)).sort({ createdAt: -1 }).lean();
 
+      await enrichOrderDestinationRemarks(user, payments, "orderRows");
       const tableData = payments.map(p => ({
         _id: p._id,
         balancePaymentNo: p.balancePaymentNo,
@@ -1071,7 +1077,7 @@ async function branchHandlerGET(req) {
         companyName: p.companyName || '',
         subCompanyName: p.subCompanyName || '',
         from: p.from || p.orderRows?.[0]?.from || '',
-        to: p.to || p.orderRows?.[0]?.to || '',
+        to: [...new Set((p.orderRows || []).map(row => destinationLabel(row, '')).filter(Boolean))].join(', ') || p.to || '',
         weight: p.weight,
         amount: p.amount,
         advance: p.advance,
@@ -1171,7 +1177,7 @@ async function branchHandlerPOST(req) {
       finalAmount = num(body.finalAmount);
     }
 
-    const payment = new BalancePayment({
+    let payment = new BalancePayment({
       paymentEmail: { requested: body.paymentEmailRequested === true },
       balancePaymentNo: 'pending-number',
 
@@ -1251,20 +1257,10 @@ async function branchHandlerPOST(req) {
     // Allocate and save in one transaction. If validation or persistence fails,
     // the counter increment rolls back with the payment insert.
     recordPaymentSettlement('balance', payment, user, hasPermission(user, 'approve'));
-    const session = await mongoose.startSession();
-    try {
-      await session.withTransaction(async () => {
-        payment.balancePaymentNo = await getNextBalancePaymentNumber(
-          user.companyId,
-          user.activeOperatingCompanyId,
-          user.activeOperatingCompanyCode,
-          session
-        );
-        await payment.save({ session, validateBeforeSave: !isDraftSave });
-      });
-    } finally {
-      await session.endSession();
-    }
+    payment = await saveNumberedDocument(payment, async session => {
+      await assertPanelSourceAvailable(user, 'balance', payment, session);
+      return getNextBalancePaymentNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ['balancePaymentNo'], { validateBeforeSave: !isDraftSave });
 
     paymentEmailResult = await maybeSendPaymentConfirmation('balance', payment, user);
 
@@ -1332,6 +1328,7 @@ async function branchHandlerPUT(req) {
     if (payment && typeof body.paymentEmailRequested === 'boolean' && hasPermission(user, 'edit')) { payment.paymentEmail ||= {}; payment.paymentEmail.requested = body.paymentEmailRequested; }
 
     if (!payment) return paymentReply({ success: false, message: "Not found" }, { status: 404 });
+    const sourceBeforeEdit = payment.toObject({ depopulate: true });
     if (payment.bankIntegration?.provider === 'ICICI_CIB' && payment.queueGenerated) {
       return paymentReply({ success: false, message: 'A payment submitted to ICICI cannot be edited. Reconcile or resolve it through the bank status workflow.' }, { status: 409 });
     }
@@ -1459,7 +1456,7 @@ async function branchHandlerPUT(req) {
       payment.paymentStatus = 'Draft';
     }
     recordPaymentSettlement('balance', payment, user, hasPermission(user, 'approve'));
-    await payment.save({ validateBeforeSave: saveMode !== 'draft' });
+    await withPanelSourceGuard(user, 'balance', payment, sourceBeforeEdit, session => payment.save({ validateBeforeSave: saveMode !== 'draft', session }));
     paymentEmailResult = await maybeSendPaymentConfirmation('balance', payment, user);
 
     if (saveMode === 'submit' && wasDraft && payment.paymentStatus === 'Pending') {

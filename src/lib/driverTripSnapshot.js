@@ -1,4 +1,5 @@
 import { normalizeDriverMobile } from "@/lib/driverMobileCore.mjs";
+import { destinationLabel } from "@/lib/destination.mjs";
 
 const text = (value) => String(value || "").trim();
 const join = (values) => [...new Set(values.map(text).filter(Boolean))].join(", ");
@@ -12,14 +13,20 @@ export function buildDriverTripSnapshot(loading, lrs = []) {
   const stops = pickupAddress ? [{ sequence: 1, type: "pickup", label: pickupLabel, address: pickupAddress, city: text(rows[0]?.fromName || rows[0]?.from), pinCode: "" }] : [];
 
   rows.forEach((row, index) => {
-    const lr = lrsForLoading.find((item) => text(item.orderRowId) === String(row?._id)) || lrsForLoading.find((item) => text(item?.header?.orderNo) === text(row?.orderNo));
+    const rowIds = [row?._id, row?.orderRowId].filter(Boolean).map(String);
+    const legacyMatches = lrsForLoading.filter((item) => !item.orderRowId
+      && text(item?.header?.orderNo) === text(row?.orderNo)
+      && text(item?.header?.to).toLowerCase() === text(row?.toName || row?.to).toLowerCase());
+    const lr = lrsForLoading.find((item) => item.orderRowId && rowIds.includes(String(item.orderRowId)))
+      || (legacyMatches.length === 1 ? legacyMatches[0] : null);
+    const destination = destinationLabel({ ...row, locationRemark: lr?.header?.locationRemark ?? row?.locationRemark }, '');
     const consigneeAddress = text(lr?.consignee?.address);
     stops.push({
       sequence: stops.length + 1,
       type: "drop",
       label: text(lr?.consignee?.name) || text(row?.partyName) || `Drop ${index + 1}`,
-      address: consigneeAddress || join([row?.toName || row?.to, row?.talukaName || row?.taluka, row?.districtName || row?.district, row?.stateName || row?.state, row?.pinCode]),
-      city: text(row?.toName || row?.to),
+      address: consigneeAddress || join([destination, row?.talukaName || row?.taluka, row?.districtName || row?.district, row?.stateName || row?.state, row?.pinCode]),
+      city: destination,
       pinCode: text(row?.pinCode),
     });
   });
