@@ -1,3 +1,5 @@
+import OrderPanel from '@/app/api/order-panel/OrderPanel';
+import { applyLrLocationRemarks } from '@/lib/lrDestination.mjs';
 // app/api/loading-panel/[id]/lr/route.js
 //
 // READ-ONLY lookup of the Consignment Note(s) (LR) created for a Loading Info.
@@ -28,15 +30,25 @@ const branchHandlerGET = withAuth(async (req, context, user) => {
         await connectDb();
 
         const panel = await LoadingPanel.findOne(companyScopeFilter(user, { _id: panelId }))
-            .select("vehicleArrivalNo consignmentNote orderRows._id orderRows.orderRowId orderRows.orderNo orderRows.to orderRows.toName orderRows.weight " + LOADING_APPROVAL_SELECT)
+            .select("vehicleArrivalNo consignmentNote orderRows._id orderRows.orderRowId orderRows.orderNo orderRows.to orderRows.toName orderRows.fromName orderRows.from orderRows.locationRemark orderRows.weight " + LOADING_APPROVAL_SELECT)
             .lean();
         if (!panel) {
             return NextResponse.json({ success: false, message: "Loading Info not found." }, { status: 404 });
         }
 
+        const orderNumbers = [...new Set((panel.orderRows || []).map(row => row.orderNo).filter(Boolean))];
+        const orders = orderNumbers.length ? await OrderPanel.find(companyScopeFilter(user, { orderPanelNo: { $in: orderNumbers } }))
+            .select('orderPanelNo plantRows panelStatus reapprovalState approvedSnapshot.plantRows').lean() : [];
+        panel.orderRows = (panel.orderRows || []).map(row => ({ ...row,
+            locationRemark: applyLrLocationRemarks({ orderRowId: row.orderRowId, header: {
+                orderNo: row.orderNo, from: row.fromName || row.from, to: row.toName || row.to, locationRemark: row.locationRemark,
+            } }, orders).header.locationRemark || '',
+        }));
+
         // Each LR is released on its own once it is approved AND has its invoice.
         // Rows still waiting are returned as a light summary (no LR content).
         const c = await getLRCompletion(user, panel);
+        c.notes = c.notes.map(note => applyLrLocationRemarks(note, orders));
         // LRs / invoices open only when VBP, VFT, VOT and VL are all Approved.
         const approvals = await getLoadingGate(user, panel);
 

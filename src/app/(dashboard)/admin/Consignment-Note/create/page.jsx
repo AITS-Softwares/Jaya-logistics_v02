@@ -4572,6 +4572,7 @@ export default function CreateConsignmentNote() {
       let fromLocation = fullOrder.from || order.from || '';
       let fromState = '';
       let toLocation = fullOrder.to || order.to || '';
+      let locationRemark = '';
       let taluka = fullOrder.taluka || order.taluka || '';
       let district = fullOrder.district || order.district || '';
       let state = fullOrder.state || order.state || '';
@@ -4581,6 +4582,7 @@ export default function CreateConsignmentNote() {
         fromLocation = firstRow.fromName || firstRow.from || fromLocation;
         fromState = firstRow.fromState || '';
         toLocation = firstRow.toName || firstRow.to || toLocation;
+        locationRemark = firstRow.locationRemark || '';
         taluka = firstRow.talukaName || firstRow.taluka || taluka;
         district = firstRow.districtName || firstRow.district || district;
         state = firstRow.stateName || firstRow.state || state;
@@ -4605,6 +4607,7 @@ export default function CreateConsignmentNote() {
           from: fromLocation,
           fromState: fromState,
           to: toLocation,
+          locationRemark,
           taluka: taluka,
           district: district,
           state: state,
@@ -4628,6 +4631,7 @@ export default function CreateConsignmentNote() {
           from: fromLocation,
           fromState: fromState,
           to: toLocation,
+          locationRemark,
           taluka: taluka,
           district: district,
           state: state,

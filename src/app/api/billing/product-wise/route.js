@@ -1,3 +1,4 @@
+import { enrichLrDestinationRemarks } from '@/lib/approvedDestinationRemarks';
 // import { NextResponse } from "next/server";
 // import connectDb from "@/lib/db";
 // import ConsignmentNote from "../../consignment-note/ConsignmentNote";
@@ -302,6 +303,7 @@ async function branchHandlerPOST(req) {
       .lean();
 
     // ── Client filter: only this customer's LRs ──
+    await enrichLrDestinationRemarks(user, consignmentNotes);
     let clientNotes = consignmentNotes;
     if (clientId || clientName) {
       const customer = clientId

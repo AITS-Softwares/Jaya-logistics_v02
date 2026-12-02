@@ -838,6 +838,8 @@
 
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { destinationLabel } from '@/lib/destination.mjs';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -863,10 +865,18 @@ export default function PODPanelList() {
   const requestIdRef = useRef(0);
 
   const MODULE_NAME = 'Proof Of Delivery';
+  const showDeleted = appliedFilters.podStatus === 'Deleted';
   const showPendingToCreate = appliedFilters.podStatus === 'Pending to Create';
 
   // Fetch POD list - wrapped in useCallback to prevent infinite re-renders
   const fetchPODList = useCallback(async () => {
+    if (appliedFilters.podStatus === 'Deleted') {
+      setPodList([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     const requestId = ++requestIdRef.current; // ignore responses of older requests
     setLoading(true);
     setError(null);
@@ -1174,6 +1184,7 @@ export default function PODPanelList() {
                 <option value="Rejected">Rejected</option>
                 <option value="Deductions">Deductions</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-3 flex gap-2">
@@ -1222,6 +1233,7 @@ export default function PODPanelList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="pod" search={appliedFilters.search} fromDate={appliedFilters.fromDate} toDate={appliedFilters.toDate} onRestored={fetchPODList} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="17" className="border border-slate-200 px-4 py-12 text-center">
@@ -1355,11 +1367,12 @@ export default function PODPanelList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
-          {podList.length > 0 && (
+          {!showDeleted && podList.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {podList.length} POD{podList.length !== 1 ? 's' : ''} found
             </div>

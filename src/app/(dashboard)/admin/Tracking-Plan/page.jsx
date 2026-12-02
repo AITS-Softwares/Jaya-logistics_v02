@@ -1179,7 +1179,7 @@ function loadingTrackingLabel(result, row) {
 // This keeps makeTrackingValues() and SummaryBar working unchanged.
 function buildSelected(loading, lrList = []) {
   const lr = lrList[0] || null;
-  const rows = loading?.orderRows || [];
+  const rows = (loading?.orderRows || []).map(row => trackingDestinationRow(row, lrList));
   const row = rows[0] || {};
   const lrHeader = lr?.header || {};
   const toNames = [...new Set(rows.map((r) => r.toName || r.to).filter(Boolean))].join(", ");
@@ -1236,14 +1236,22 @@ function vehicleMismatch(lrList, loading) {
 // Which LR covers this order row? An LR linked to a row (orderRowId) covers only that row.
 // Otherwise it is a whole-loading LR (one LR per loading) and covers every row of its order.
 function lrForRow(row, lrList) {
-  const byRowId = lrList.find((l) => l.orderRowId && String(l.orderRowId) === String(row._id));
+  const ids = [row._id, row.orderRowId].filter(Boolean).map(String);
+  const byRowId = lrList.find((l) => l.orderRowId && ids.includes(String(l.orderRowId)));
   if (byRowId) return byRowId;
-  return lrList.find((l) => !l.orderRowId && norm(l.header?.orderNo) === norm(row.orderNo)) || null;
+  const candidates = lrList.filter((l) => !l.orderRowId && norm(l.header?.orderNo) === norm(row.orderNo)
+    && norm(l.header?.to) === norm(row.toName || row.to));
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+function trackingDestinationRow(row, lrList) {
+  const lr = lrForRow(row, lrList);
+  return lr?.header?.locationRemark !== undefined ? { ...row, locationRemark: lr.header.locationRemark } : row;
 }
 
 // One pickup per distinct origin and one drop per order row, each labelled with where its address came from.
 function buildStops(loading, lrList = [], master = { matches: {}, unmatched: {} }) {
-  const rows = loading?.orderRows || [];
+  const rows = (loading?.orderRows || []).map(row => trackingDestinationRow(row, lrList));
   const stops = [];
   for (const row of rows) {
     const lr = lrForRow(row, lrList);
@@ -1253,12 +1261,12 @@ function buildStops(loading, lrList = [], master = { matches: {}, unmatched: {} 
     const text = ownsConsignee ? consigneeText : "";
     const fromMaster = text ? null : master.matches?.[String(row._id)] || null;
     const masterNote = master.unmatched?.[String(row._id)] || "";
-    const place = joinText([row.toName || row.to, row.talukaName || row.taluka, row.districtName || row.district, row.stateName || row.state]);
+    const place = joinText([destinationLabel(row, ""), row.talukaName || row.taluka, row.districtName || row.district, row.stateName || row.state]);
     stops.push({
       type: "drop", orderNo: row.orderNo, partyName: text ? lr.consignee.name || row.partyName : row.partyName,
       weight: `${row.weight || 0} MT`, lrNo: lr?.lrNo || "",
       address: { text: text || fromMaster?.text || joinText([place, row.pinCode]), title: text ? lr.consignee.selectedAddressTitle : fromMaster?.title || "" },
-      place: { city: row.toName || row.to, pin: text ? pinFromText(text) || row.pinCode : fromMaster?.pin || row.pinCode },
+      place: { city: destinationLabel(row, ""), pin: text ? pinFromText(text) || row.pinCode : fromMaster?.pin || row.pinCode },
       addressSource: text ? "lr" : fromMaster ? "customer-master" : "approximate", needsReview: !text && !fromMaster,
       reason: text || fromMaster ? "" : [
         !lr ? "No LR for this drop yet"

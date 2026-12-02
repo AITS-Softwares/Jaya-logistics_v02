@@ -1,3 +1,4 @@
+import { enrichLrDestinationRemarks } from '@/lib/approvedDestinationRemarks';
 import { branchContext } from '@/lib/branchContext';
 import { withBranchAccess } from '@/lib/branchAccess';
 import { NextResponse } from "next/server";
@@ -65,13 +66,15 @@ async function branchHandlerGET(req) {
 
     const [notes, reports] = await Promise.all([
       ConsignmentNote.find(companyScopeFilter(user, { companyId: user.companyId }))
-        .select("lrNo createdAt header totalWeight consignee consignor customerId")
+        .select("lrNo orderRowId consignmentBreakdown createdAt header totalWeight consignee consignor customerId")
         .sort({ createdAt: -1 })
         .lean(),
       mongoose.connection.collection("savedreports").find(reportQuery, {
         projection: { billNumber: 1, generatedAt: 1, data: 1, filters: 1 },
       }).toArray(),
     ]);
+
+    await enrichLrDestinationRemarks(user, notes);
 
     const billedByLr = new Map();
     const visibleLrNumbers = new Set(notes.map(note => String(note.lrNo || "")));

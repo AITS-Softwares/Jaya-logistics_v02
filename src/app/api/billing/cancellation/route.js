@@ -1,3 +1,4 @@
+import { enrichLrDestinationRemarks } from '@/lib/approvedDestinationRemarks';
 // import { NextResponse } from "next/server";
 // import connectDb from "@/lib/db";
 // import ConsignmentNote from "../../consignment-note/ConsignmentNote";
@@ -151,6 +152,7 @@ async function branchHandlerPOST(req) {
     query['header.status'] = 'Cancelled';
     
     const consignmentNotes = await ConsignmentNote.find(query).lean();
+    await enrichLrDestinationRemarks(user, consignmentNotes);
     
     const billingData = [];
     let totalAmount = 0;

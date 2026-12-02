@@ -1,3 +1,4 @@
+import { destinationLabel } from '@/lib/destination.mjs';
 import ConsignmentNote from "@/app/api/consignment-note/ConsignmentNote";
 import { companyScopeFilter } from "@/lib/companyScope";
 import { loadingPricingApproval } from '@/lib/lrPricingEligibility';
@@ -48,11 +49,11 @@ const hasInvoice = (n) => Boolean(n?.invoice?.file?.filePath);
 const printTime = (n) => (n?.header?.printedAt ? new Date(n.header.printedAt).getTime() : NaN);
 
 export const LR_COMPLETION_SELECT =
-    "lrNo orderRowId loadingInfoNo invoice.file header.status header.approvedAt header.printedAt header.orderNo header.to " +
+    "lrNo orderRowId loadingInfoNo invoice.file header.status header.approvedAt header.printedAt header.orderNo header.to header.locationRemark " +
     "consignmentBreakdown createdAt updatedAt";
 
 const rowLabel = (r) => {
-    const to = r.toName || r.to;
+    const to = destinationLabel(r, '');
     const w = Number(r.weight);
     return [r.orderNo ? `Order ${r.orderNo}` : "Order", to ? `to ${to}` : "", w ? `${w} MT` : ""].filter(Boolean).join(" · ");
 };
@@ -168,8 +169,8 @@ export async function getLRCompletion(user, panel, projection = "-companyId -cre
             const b = n.consignmentBreakdown?.[0] || {};
             const d = describe([n]);
             rowsOut.push({
-                rowId: String(n._id), orderNo: n.header?.orderNo || "", to: b.to || n.header?.to || "",
-                weight: Number(b.weight) || 0, label: [n.header?.orderNo ? `Order ${n.header.orderNo}` : "", b.to || n.header?.to ? `to ${b.to || n.header.to}` : ""].filter(Boolean).join(" · "),
+                rowId: String(n._id), orderNo: n.header?.orderNo || "", to: b.to || n.header?.to || "", locationRemark: b.locationRemark ?? n.header?.locationRemark ?? "",
+                weight: Number(b.weight) || 0, label: [n.header?.orderNo ? `Order ${n.header.orderNo}` : "", destinationLabel({ ...n.header, ...b }, "") ? `to ${destinationLabel({ ...n.header, ...b }, "")}` : ""].filter(Boolean).join(" · "),
                 state: d.state, reason: d.reason, lr: d.lr,
             });
         });

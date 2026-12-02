@@ -1928,7 +1928,6 @@
 "use client";
 import MasterPermissionNotice from '@/components/MasterPermissionNotice';
 import { invalidSessionStatus, sessionOwner } from '@/lib/sessionRestore.mjs';
-import { AdminShowDeletedRecords } from "@/components/ShowDeletedRecords";
 import { AdminDeleteImpactHost } from "@/components/DeleteImpactModal";
 import ReapprovalWorkspace from "@/components/ReapprovalWorkspace";
 
@@ -3406,7 +3405,6 @@ export default function Layout({ children }) {
         </header>
 
         <main onClick={handleMainClick} className="flex-1 overflow-y-auto bg-[#f8fafc]">
-          <AdminShowDeletedRecords />
           <ReapprovalWorkspace placement="content" />
           {children}
         </main>

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+const parser = createRequire(import.meta.url)('@babel/parser');
 const source = fs.readFileSync('src/lib/saveNumberedDocument.js', 'utf8');
 let sequence = 18, records = [], ended = 0, fail = '', retry = false;
 const mongoose = { startSession: async () => ({
@@ -33,7 +35,7 @@ for (const kind of ['save','metadata','commit']) {
 }
 fail = ''; retry = true;
 const result = await run(); assert.equal(result.number,'OP-19'); assert.equal(result.header.number,'OP-19'); assert.equal(records.length,1); assert.equal(sequence,19); assert.equal(ended,4);
-const routes = ['vehicle-negotiation','purchase-panel','Advance-Payment','pricing-panel','loading-panel','consignment-note','pod-panel','saved-reports'];
+const routes = ['vehicle-negotiation','purchase-panel','Advance-Payment','pricing-panel','loading-panel','consignment-note','pod-panel','balance-payment','saved-reports'];
 for (const folder of routes) {
   const path = `src/app/api/${folder}/route.js`, code = fs.readFileSync(path,'utf8');
   execFileSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','pipe','pipe']});
@@ -41,7 +43,7 @@ for (const folder of routes) {
   assert(!/^\s*(?:const|let)?\s*\w+ = await getNext/m.test(code),`${folder}: allocation outside save transaction`);
 }
 const changed = execFileSync('git',['diff','--name-only'],{encoding:'utf8'}).trim().split(/\r?\n/).filter(p=>p.endsWith('.js'));
-for (const path of [...changed,'src/lib/saveNumberedDocument.js']) execFileSync(process.execPath,['--input-type=module','--check'],{input:fs.readFileSync(path,'utf8'),stdio:['pipe','pipe','pipe']});
+for (const path of [...changed,'src/lib/saveNumberedDocument.js']) parser.parse(fs.readFileSync(path,'utf8'), { sourceType: 'module', plugins: ['jsx'] });
 console.log('PASS: save, metadata and commit failures preserve counter; transaction retry inserts once; nested numbers match; sessions close; all new callers wired; changed JS parses. Simulated transactions, no live database.');
 // ERP payments allocate in a pre-save hook; verify it uses the insert session.
 const paymentSource = fs.readFileSync('src/models/Payment.js','utf8');

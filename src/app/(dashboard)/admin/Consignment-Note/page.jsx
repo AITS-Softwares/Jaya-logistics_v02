@@ -868,6 +868,8 @@
 // }
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { destinationLabel } from '@/lib/destination.mjs';
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -892,11 +894,19 @@ export default function ConsignmentNoteList() {
   });
 
   const MODULE_NAME = 'Consignment Note';
+  const showDeleted = filters.status === 'Deleted';
   const canViewNotes = canView(MODULE_NAME);
   const showPendingToCreate = filters.status === 'Pending to Create';
 
   // Fetch notes - wrapped in useCallback to prevent infinite re-renders
   const fetchNotes = useCallback(async () => {
+    if (filters.status === 'Deleted') {
+      setNotes([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -1216,6 +1226,7 @@ export default function ConsignmentNoteList() {
                 <option value="Rejected">Rejected</option>
                 <option value="Completed">Completed</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-3 flex gap-2">
@@ -1260,6 +1271,7 @@ export default function ConsignmentNoteList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="lr" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchNotes} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="13" className="px-4 py-12 text-center">
@@ -1304,7 +1316,7 @@ export default function ConsignmentNoteList() {
                           {(item.consignmentBreakdown || []).map((line, lineIndex) => (
                             <div key={`${line.orderNo}-${line.to}-${lineIndex}`} className="rounded bg-slate-50 px-2 py-1 text-xs">
                               <div className="font-semibold text-slate-800">{line.orderNo || item.orderNo} · {line.weight || 0} {line.unit || item.unit}</div>
-                              <div className="text-slate-500">{line.from || item.from} → {line.to || item.to}</div>
+                              <div className="text-slate-500">{line.from || item.from} → {destinationLabel(line, item.to)}</div>
                             </div>
                           ))}
                         </div>
@@ -1404,12 +1416,13 @@ export default function ConsignmentNoteList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {notes.length > 0 && (
+          {!showDeleted && notes.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {notes.length} consignment note{notes.length !== 1 ? 's' : ''} found
             </div>

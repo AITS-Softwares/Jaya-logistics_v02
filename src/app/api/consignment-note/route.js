@@ -1,3 +1,6 @@
+import { applyLrLocationRemarks } from '@/lib/lrDestination.mjs';
+import { destinationLabel } from '@/lib/destination.mjs';
+import { assertPanelSourceAvailable, withPanelSourceGuard } from '@/lib/panelSourceExclusivity';
 import { reconcileOrderCancellations } from '@/lib/reconcileOrderCancellations';
 import { panelApprovalStatus } from '@/lib/reapprovalPresentation.mjs';
 import { isVnnReadyForDownstream } from '@/lib/vehicleNegotiationWorkflow';
@@ -1437,6 +1440,14 @@ import { getLrCargoWeight, withLrCargoWeight } from '@/lib/lrWeight.mjs';
 import { statutorySnapshot } from '@/lib/ewaybill-validation.mjs';
 import { lrRowConflict, isOrderRowDuplicate } from '@/lib/lr-row-conflict.mjs';
 
+async function includeLrLocationRemarks(note, user) {
+  const numbers = [...new Set([note.header?.orderNo, ...(note.consignmentBreakdown || []).map(row => row.orderNo)].filter(Boolean))];
+  if (!numbers.length) return;
+  const orders = await OrderPanel.find(companyScopeFilter(user, { orderPanelNo: { $in: numbers } }))
+    .select('orderPanelNo plantRows panelStatus reapprovalState approvedSnapshot.plantRows').lean();
+  Object.assign(note, applyLrLocationRemarks(note, orders));
+}
+
 async function includeConsigneeGst(note, user) {
   if (!note || note.consignee?.gstNumber || !note.consignee?.customerId) return note;
   const customer = await Customer.findOne(companyScopeFilter(user, { _id: note.consignee.customerId }))
@@ -1747,6 +1758,7 @@ async function branchHandlerGET(req) {
         return NextResponse.json({ success: false, message: "Draft Consignment Notes are not available for Proof of Delivery" }, { status: 404 });
       }
 
+      await includeLrLocationRemarks(note, user);
       await includeConsigneeGst(note, user);
       return NextResponse.json({
         success: true,
@@ -1769,6 +1781,7 @@ async function branchHandlerGET(req) {
         return NextResponse.json({ success: false, message: "Draft Consignment Notes are not available for Proof of Delivery" }, { status: 404 });
       }
 
+      await includeLrLocationRemarks(note, user);
       await includeConsigneeGst(note, user);
       return NextResponse.json({
         success: true,
@@ -1781,7 +1794,10 @@ async function branchHandlerGET(req) {
       const notes = await ConsignmentNote.find(
         companyScopeFilter(user, { loadingInfoNo })
       ).sort({ createdAt: 1 }).lean();
-      await Promise.all(notes.map((note) => includeConsigneeGst(note, user)));
+      await Promise.all(notes.map(async (note) => {
+        await includeLrLocationRemarks(note, user);
+        await includeConsigneeGst(note, user);
+      }));
       return NextResponse.json({ success: true, data: notes }, { status: 200 });
     }
 
@@ -1841,7 +1857,7 @@ async function branchHandlerGET(req) {
       const orderNumbers = [...new Set(notes.flatMap(noteOrderNumbers))];
       const linkedOrders = orderNumbers.length ? await OrderPanel.find(companyScopeFilter(user, {
         orderPanelNo: { $in: orderNumbers },
-      })).select('orderPanelNo plantRows.weight totalWeight reapprovalState approvedSnapshot.plantRows approvedSnapshot.totalWeight').lean() : [];
+      })).select('orderPanelNo plantRows totalWeight panelStatus reapprovalState approvedSnapshot.plantRows approvedSnapshot.totalWeight').lean() : [];
       const orderTotals = new Map(linkedOrders.map((order) => {
         const approved = order.reapprovalState && order.reapprovalState !== 'none' && order.approvedSnapshot
           ? order.approvedSnapshot : order;
@@ -1863,7 +1879,8 @@ async function branchHandlerGET(req) {
         : [];
       const loadingInfoByNo = new Map(loadingInfos.map((info) => [info.vehicleArrivalNo, info]));
 
-      const tableData = notes.map(note => {
+      const tableData = notes.map(savedNote => {
+        const note = applyLrLocationRemarks(savedNote, linkedOrders);
         const sourceRows = loadingInfoByNo.get(note.loadingInfoNo)?.orderRows || [];
         // A Loading Info can serve several LRs. Legacy fallback must select only
         // this LR's drop rather than displaying the entire vehicle's orders.
@@ -1890,7 +1907,7 @@ async function branchHandlerGET(req) {
         const savedBreakdown = note.consignmentBreakdown?.length
           ? note.consignmentBreakdown
           : (sourceBreakdown.length ? sourceBreakdown : fallbackBreakdown);
-        const consignmentBreakdown = withLrCargoWeight(savedBreakdown, note);
+        const consignmentBreakdown = withLrCargoWeight(applyLrLocationRemarks({ ...note, consignmentBreakdown: savedBreakdown }, linkedOrders).consignmentBreakdown, note);
         const linkedOrderNumbers = noteOrderNumbers(note);
         const orderTotalWeight = linkedOrderNumbers.length && linkedOrderNumbers.every((number) => orderTotals.has(number))
           ? Math.round(linkedOrderNumbers.reduce((sum, number) => sum + orderTotals.get(number), 0) * 1000) / 1000
@@ -1909,7 +1926,7 @@ async function branchHandlerGET(req) {
           vendorName: note.header?.vendorName || 'N/A',
           vendorCode: note.header?.vendorCode || 'N/A',
           from: [...new Set(consignmentBreakdown.map(r => r.from).filter(v => v && v !== 'N/A'))].join(', ') || note.header?.from || 'N/A',
-          to: [...new Set(consignmentBreakdown.map(r => r.to).filter(v => v && v !== 'N/A'))].join(', ') || note.header?.to || 'N/A',
+          to: [...new Set(consignmentBreakdown.map(r => destinationLabel(r, '')).filter(v => v && v !== 'N/A'))].join(', ') || destinationLabel(note.header, 'N/A'),
           vehicleNo: note.header?.vehicleNo || 'N/A',
           totalWeight: getLrCargoWeight(note),
           orderTotalWeight,
@@ -2236,7 +2253,10 @@ async function branchHandlerPOST(req) {
       createdBy: user.id
     });
 
-    consignmentNote = await saveNumberedDocument(consignmentNote, session => getNextLRNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session), ["lrNo", "header.lrNo"], { validateBeforeSave: !isDraftSave });
+    consignmentNote = await saveNumberedDocument(consignmentNote, async session => {
+      await assertPanelSourceAvailable(user, 'lr', consignmentNote, session, { exclusiveLoading: !orderRowId && !autoLinked && !isDraftSave });
+      return getNextLRNumber(user.companyId, user.activeOperatingCompanyId, user.activeOperatingCompanyCode, session);
+    }, ["lrNo", "header.lrNo"], { validateBeforeSave: !isDraftSave });
     if (!isDraftSave) await captureSourceDependencies('lr', consignmentNote, user.companyId);
     if (!isDraftSave && consignmentNote.header?.status === 'Pending') {
       await notifyModuleApprovers({
@@ -2304,7 +2324,7 @@ async function branchHandlerPOST(req) {
     return NextResponse.json({
       success: false,
       message: error.message || "Failed to create consignment note"
-    }, { status: 500 });
+    }, { status: error.status || 500 });
   }
 }
 
@@ -2402,6 +2422,7 @@ async function branchHandlerPUT(req) {
       }, { status: 403 });
     }
 
+    const sourceBeforeEdit = note.toObject({ depopulate: true });
     // Check if loadingInfoNo is being changed and if new one is already used
     if (saveMode !== 'draft' && body.loadingInfoNo && body.loadingInfoNo !== note.loadingInfoNo) {
       const existing = await ConsignmentNote.findOne(companyScopeFilter(user, {
@@ -2553,7 +2574,7 @@ async function branchHandlerPUT(req) {
       note.header.status = 'Pending';
       note.reapprovalState = 'pendingApproval';
     }
-    await note.save({ validateBeforeSave: !isDraftSave });
+    await withPanelSourceGuard(user, 'lr', note, sourceBeforeEdit, session => note.save({ validateBeforeSave: !isDraftSave, session }), { exclusiveLoading: saveMode !== 'draft' && !!body.loadingInfoNo && body.loadingInfoNo !== sourceBeforeEdit.loadingInfoNo });
     if (saveMode === 'submit' && (wasDraft || isReapprovalEdit) && note.header?.status === 'Pending') {
       await notifyModuleApprovers({
         user, module: 'Consignment Note', panelLabel: 'Consignment Note',
@@ -2599,7 +2620,7 @@ async function branchHandlerPUT(req) {
     return NextResponse.json({
       success: false,
       message: error.message || "Failed to update consignment note"
-    }, { status: 500 });
+    }, { status: error.status || 500 });
   }
 }
 

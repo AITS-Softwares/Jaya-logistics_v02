@@ -840,6 +840,8 @@
 
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { usePermission } from "../hooks/usePermission";
@@ -863,10 +865,18 @@ export default function PurchasePanelList() {
   });
 
   const MODULE_NAME = 'Purchase Panel';
+  const showDeleted = filters.status === 'Deleted';
   const showPendingToCreate = filters.status === 'Pending to Create';
 
   // Fetch purchases - wrapped in useCallback to prevent infinite re-renders
   const fetchPurchases = useCallback(async () => {
+    if (filters.status === 'Deleted') {
+      setPurchases([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -1176,6 +1186,7 @@ export default function PurchasePanelList() {
                 <option value="Pending from Customer">Pending from Customer</option>
                 <option value="Pending from Team">Pending from Team</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-3 flex gap-2">
@@ -1219,6 +1230,7 @@ export default function PurchasePanelList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="purchase" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchPurchases} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="12" className="px-4 py-12 text-center">
@@ -1338,12 +1350,13 @@ export default function PurchasePanelList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {purchases.length > 0 && (
+          {!showDeleted && purchases.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {purchases.length} purchase{purchases.length !== 1 ? 's' : ''} found
             </div>

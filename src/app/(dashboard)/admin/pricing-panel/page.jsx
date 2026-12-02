@@ -953,6 +953,8 @@
 // }
 "use client";
 
+import DeletedRecordRows from "@/components/DeletedRecordRows";
+
 import { destinationLabel } from '@/lib/destination.mjs';
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -978,6 +980,7 @@ export default function PricingPanelList() {
   });
 
   const MODULE_NAME = 'Pricing Panel';
+  const showDeleted = filters.pricingStatus === 'Deleted';
   const showPendingToCreate = filters.pricingStatus === 'Pending to Create';
   const PART2_APPROVAL_MODULE = 'Pricing Panel - Part 2 Approval';
   const canAccessPricingList = canView(MODULE_NAME) || canView(PART2_APPROVAL_MODULE) || canApprove(PART2_APPROVAL_MODULE);
@@ -985,6 +988,13 @@ export default function PricingPanelList() {
 
   // Fetch panels - wrapped in useCallback to prevent infinite re-renders
   const fetchPanels = useCallback(async () => {
+    if (filters.pricingStatus === 'Deleted') {
+      setPanels([]);
+      setLoading(false);
+      setError(null);
+      window.dispatchEvent(new CustomEvent('logistics:deleted-refresh'));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -1250,11 +1260,14 @@ export default function PricingPanelList() {
                 <option value="Rejected">Rejected</option>
                 <option value="Completed">Completed</option>
                 <option value="Pending to Create">Pending to Create</option>
+                <option value="Deleted">Deleted</option>
               </select>
             </div>
             <div className="col-span-12 md:col-span-2">
               <select
                 value={filters.approvalStatus}
+                disabled={showDeleted}
+                title={showDeleted ? 'Approval status does not apply to deleted records' : undefined}
                 onChange={(e) => handleFilterChange('approvalStatus', e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none focus:border-yellow-500 focus:ring-2 focus:ring-yellow-200"
               >
@@ -1325,6 +1338,7 @@ export default function PricingPanelList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
+                {showDeleted ? (<DeletedRecordRows type="pricing" search={filters.search} fromDate={filters.fromDate} toDate={filters.toDate} onRestored={fetchPanels} />) : (<>
                 {loading ? (
                   <tr>
                     <td colSpan="11" className="px-4 py-12 text-center">
@@ -1452,12 +1466,13 @@ export default function PricingPanelList() {
                     </td>
                   </tr>
                 )}
+                </>)}
               </tbody>
             </table>
           </div>
 
           {/* Table Footer */}
-          {panels.length > 0 && (
+          {!showDeleted && panels.length > 0 && (
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-sm text-slate-600">
               Total {panels.length} pricing panel{panels.length !== 1 ? 's' : ''} found
             </div>
