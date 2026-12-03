@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withBranchAccess } from '@/lib/branchAccess';
 import { pushIdentity } from '@/lib/pushAuth';
 import { companyScopeFilter } from '@/lib/companyScope';
-import { buildPanelWorkSummaries } from '@/lib/panelWorkPolicy.mjs';
+import { buildPanelWorkSummaries, panelWorkPermission } from '@/lib/panelWorkPolicy.mjs';
+import { pdiWorkRecords } from '@/lib/pdiWork.mjs';
+import { GET as pdiInspections } from '@/app/api/pdi-panel/route';
 import OrderPanel from '@/app/api/order-panel/OrderPanel';
 import VehicleNegotiation from '@/app/api/vehicle-negotiation/VehicleNegotiation';
 import PricingPanel from '@/app/api/pricing-panel/PricingPanel';
@@ -40,6 +42,19 @@ async function getPanelWork(req) {
       },
       countApproval: (panel, filter) => models[panel.model].countDocuments(companyScopeFilter(user, filter)),
     });
+    if (panelWorkPermission(user, 'PDI Panel', 'view')) {
+      try {
+        // Reuse the PDI list's authorization, branch/company scope and current
+        // fingerprint checks. Historical approval alerts are not pending work.
+        const request = new NextRequest(new URL('/api/pdi-panel', req.url), { headers: req.headers });
+        const response = await pdiInspections(request, {});
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.data)) throw new Error('PDI work unavailable.');
+        result.records.push(...pdiWorkRecords(data.data));
+      } catch {
+        result.warnings.push('PDI Panel: could not load pending inspections.');
+      }
+    }
     return NextResponse.json({ success: true, ...result }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) { return NextResponse.json({ success: false, message: error.status ? error.message : 'Unable to load panel work.' }, { status: error.status || 500 }); }
 }

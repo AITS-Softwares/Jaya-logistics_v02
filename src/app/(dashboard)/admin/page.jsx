@@ -10,8 +10,11 @@ import {
 } from "react-icons/fi";
 import { HiOutlineSparkles } from "react-icons/hi2";
 import Link from "next/link";
+import { usePermission } from './hooks/usePermission';
+import { loadDashboardData } from '@/lib/dashboardData.mjs';
 
 export default function AdminDashboard() {
+  const { user, loading: permissionLoading } = usePermission();
   const [stats, setStats] = useState({
     totalUsers: 0, totalOrders: 0, totalPurchaseOrders: 0, revenue: 0,
   });
@@ -22,22 +25,16 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (permissionLoading || !user) return;
+    const controller = new AbortController();
     async function fetchDashboardData() {
+      setLoading(true);
       try {
         const token = localStorage.getItem("token");
         const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
 
-        const [usersRes, salesRes, purchaseRes, itemsRes] = await Promise.all([
-          fetch("/api/suppliers", { headers }),
-          fetch("/api/sales-order", { headers }),
-          fetch("/api/purchase-order", { headers }),
-          fetch("/api/items", { headers }),
-        ]);
-
-        const users = (await usersRes.json())?.data || [];
-        const sales = (await salesRes.json())?.data || [];
-        const purchases = (await purchaseRes.json())?.data || [];
-        const items = (await itemsRes.json())?.data || [];
+        const { users, sales, purchases, items } = await loadDashboardData(user, fetch, { headers, signal: controller.signal });
+        if (controller.signal.aborted) return;
 
         // 1. Basic Stats
         setStats({
@@ -70,11 +67,12 @@ export default function AdminDashboard() {
         setRecentOrders([...sales, ...purchases]
           .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5));
 
-      } catch (error) { console.error(error); } 
-      finally { setLoading(false); }
+      } catch (error) { if (!controller.signal.aborted) console.error(error); }
+      finally { if (!controller.signal.aborted) setLoading(false); }
     }
     fetchDashboardData();
-  }, []);
+    return () => controller.abort();
+  }, [permissionLoading, user]);
 
   if (loading) return <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center text-indigo-500 font-black uppercase tracking-[0.3em] animate-pulse">Initializing System...</div>;
 

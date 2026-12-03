@@ -11,6 +11,7 @@ export function isNotificationAdmin(user) {
 }
 
 export function adminPushCategory(type = '') {
+  if (type === 'pdi-inspection-ready') return 'approvals';
   if (/cancel|hold|reject|correction|replacement|sync-failed/i.test(type)) return 'exceptions';
   if (type === 'billing-reminder') return 'billing';
   if (type.startsWith('pending-create:')) return 'creation';
