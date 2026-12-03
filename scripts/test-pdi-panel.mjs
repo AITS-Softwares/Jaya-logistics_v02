@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { materials, inspectionView, mergeInspection } from '../src/lib/pdiRules.mjs';
-const order = {_id:'o1',panelStatus:'Approved',plantRows:[{_id:'lane',status:'Open'}],packData:{'UNIFORM - BAGS/BOXES':[{_id:'a',plantRowId:'lane',productName:'A',totalPkgs:10},{_id:'b',plantRowId:'lane',productName:'B',totalPkgs:20}]}};
-const input=(id,status,qty)=>({materialId:id,packedStatus:status,availableQty:qty});
+const order = {_id:'o1',panelStatus:'Approved',plantRows:[{_id:'lane',status:'Open'}],packData:{'UNIFORM - BAGS/BOXES':[{_id:'a',plantRowId:'lane',productName:'A',totalPkgs:200,actualWt:10},{_id:'b',plantRowId:'lane',productName:'B',totalPkgs:400,actualWt:20}]}};
+const input=(id,status,qty)=>({materialId:id,packedStatus:status,availableQty:qty,quantityBasis:'weight'});
 assert.equal(inspectionView(order).status,'Pending');
 let items=mergeInspection(order,null,[input('a','Not Packed',7)]);
 assert.equal(inspectionView(order,{items}).status,'In Progress');
@@ -43,6 +43,11 @@ response=await handlers.PATCH(request({orderId:scopedOrder._id,revision:-1,items
 response=await handlers.PATCH(request({orderId:scopedOrder._id,revision:0,items:[input('b','Fully Packed',0)]}));assert.equal((await response.json()).data.status,'Completed');assert.equal(docs[0].history.length,2);
 assert.equal((await handlers.PATCH(request({orderId:scopedOrder._id,revision:0,items:[input('a','Not Packed',1)]}))).status,409);
 assert.equal((await handlers.PATCH(request({orderId:scopedOrder._id,revision:1,items:[input('a','Not Packed',99)]}))).status,400);
+response=await handlers.PATCH(request({orderId:scopedOrder._id,revision:1,items:[{materialId:'a',packedStatus:'Fully Packed',availableQty:1}]}));
+assert.equal(response.status,400);assert.match((await response.json()).message,/Reload/);
+assert.equal(docs[0].history.length,2,'Rejected old-client quantities do not modify inspection history');
+assert.equal(docs[0].items[0].quantityBasis,'weight');assert.equal(docs[0].items[0].weightUnit,'MT');
+assert.equal(docs[0].items[0].availableQty,5);assert.equal(docs[0].items[0].orderedWeight,10);
 identity.permissions=['view'];assert.equal((await handlers.PATCH(request({}))).status,403);
 identity.permissions=[];assert.equal((await handlers.GET(request())).status,403);
 console.log('PDI API: passed (read, create, merge update, audit, revision conflict, validation and permission denial with mocked persistence).');

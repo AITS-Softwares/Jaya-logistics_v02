@@ -1,14 +1,20 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { PdiPlantCell } from '@/components/PdiRouteCells';
 import AwaitingVnnOrders from '@/components/AwaitingVnnOrders';
 import { FiClock, FiClipboard } from 'react-icons/fi';
 import { Badge, PackingSummary, dateLabel } from '@/components/PdiUi';
 import { usePermission } from '../hooks/usePermission';
+import { filterPdiOrders } from '@/lib/pdiList.mjs';
 export default function PdiList() {
   const { loading, canView } = usePermission(); const [orders, setOrders] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(true);
   const [activeTab, setActiveTab] = useState('inspections');
+  const [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState('');
+  const rows = useMemo(
+    () => filterPdiOrders(orders, { search, status: statusFilter }),
+    [orders, search, statusFilter],
+  );
   const allowed = canView('PDI Panel');
   useEffect(() => {
     if (loading || !allowed || activeTab !== 'inspections') return;
@@ -31,7 +37,7 @@ export default function PdiList() {
   if (!allowed) return <p className="p-6">PDI view permission required.</p>;
   const headings = ['S.No', 'Order No', 'Date', 'Branch', 'Sub-Company', 'Party Name', 'Plant', 'From → To', 'Weight', 'Status', 'Approver Status', 'PDI Status', 'Products Inspected', 'Action'];
   return <div className="min-h-full min-w-0 bg-gradient-to-br from-slate-50 to-white text-slate-800">
-    <div className="border-b bg-white/80 px-6 py-4 backdrop-blur"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-extrabold text-slate-900">PDI Panel</h2><p className="mt-1 text-sm text-slate-600">Pre-Dispatch Inspection: record product-wise packing status and available quantity before vehicle negotiation</p></div></div></div>
+    <div className="border-b bg-white/80 px-6 py-4 backdrop-blur"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-extrabold text-slate-900">PDI Panel</h2><p className="mt-1 text-sm text-slate-600">Pre-Dispatch Inspection: record product-wise packing status and available weight (MT) before vehicle negotiation</p></div></div></div>
     <div className="mx-4 mt-5 sm:mx-6"><div role="tablist" aria-label="PDI lists" className="inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-100/80 p-1.5" onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
@@ -42,7 +48,11 @@ export default function PdiList() {
 
     <div id="pdi-inspections-panel" role="tabpanel" aria-labelledby="pdi-inspections-tab" hidden={activeTab !== 'inspections'} className="p-6"><div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">{[['Pending', 'Pending PDI', 'text-slate-900'], ['In Progress', 'In Progress', 'text-yellow-700'], ['Completed', 'Completed', 'text-green-700']].map(([status, label, color]) => <div key={status} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-bold uppercase text-slate-500">{label}</div><div className={`mt-1 text-2xl font-extrabold ${color}`}>{orders.filter(order => order.status === status).length}</div></div>)}</div>
     {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto"><table className="min-w-[1500px] w-full text-sm"><thead className="border-b border-yellow-500 bg-yellow-400"><tr>{headings.map(h => <th key={h} className="px-4 py-3 text-left text-xs font-extrabold uppercase tracking-wider text-slate-900">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-200">{orders.map((order, index) => {
+    <div className="mb-6 flex flex-wrap items-center gap-4">
+      <label className="flex items-center gap-2 text-sm font-medium text-slate-600">PDI status:<select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500"><option value="">All</option>{['Pending', 'In Progress', 'Completed'].map(status => <option key={status}>{status}</option>)}</select></label>
+      <div className="min-w-[200px] flex-1"><input type="search" aria-label="Search PDI orders" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by order no, party, branch, sub-company..." className="w-full rounded-lg border border-slate-300 px-4 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500" /></div>
+    </div>
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-busy={busy}><div className="max-h-[calc(100vh-280px)] overflow-auto"><table className="w-full text-sm compact-list-table"><thead className="border-b border-yellow-500 bg-yellow-400"><tr>{headings.map(h => <th scope="col" key={h} className="px-4 py-3 text-left text-xs font-extrabold uppercase tracking-wider text-slate-900">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-200">{rows.map((order, index) => {
       const routes = order.routes || [];
       const statuses = [...new Set(routes.map(route => route.status))];
       const status = statuses.length === 1 ? statuses[0] : statuses.length > 1 ? 'Mixed' : 'Open';
@@ -51,6 +61,7 @@ export default function PdiList() {
       <td className="px-4 py-3"><PdiPlantCell routes={routes} /></td><td className="px-4 py-3">{routes.map((route, i) => <div key={i}><span className="text-slate-400">{route.from || '—'}</span> <span className="mx-1 text-slate-400">→</span> <b>{route.to || '—'}</b><div className="text-xs text-slate-500">{[route.district, route.state].filter(Boolean).join(', ')}{route.pin ? ` (${route.pin})` : ''}</div></div>)}</td><td className="px-4 py-3 font-medium">{order.totalWeight ?? 0} MT</td>
       <td className="px-4 py-3"><Badge tone={status === 'Open' ? 'green' : status === 'Cancelled' ? 'red' : 'yellow'}>{status}</Badge></td><td className="px-4 py-3"><Badge tone="green">{order.panelStatus || '—'}</Badge></td><td className="px-4 py-3"><Badge tone={order.status === 'Completed' ? 'green' : order.status === 'In Progress' ? 'yellow' : 'slate'}>{order.status}</Badge></td><td className="px-4 py-3"><PackingSummary order={order} /></td>
       <td className="px-4 py-3"><Link href={`/admin/pdi-panel/${order.orderId}`} className="inline-block rounded-xl bg-yellow-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-yellow-700">{order.status === 'Pending' ? 'Start PDI' : 'Open PDI'}</Link></td></tr>;
-    })}{busy && <tr><td colSpan={headings.length} className="px-4 py-6 text-center text-slate-500">Loading inspections…</td></tr>}{!busy && !orders.length && <tr><td colSpan={headings.length} className="px-4 py-6 text-center text-slate-500">No approved orders found.</td></tr>}</tbody></table></div><div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">Showing {orders.length} of {orders.length} order(s)</div></div></div>
+    })}{busy && <tr><td colSpan={headings.length} className="px-4 py-6 text-center text-slate-500">Loading inspections…</td></tr>}{!busy && !rows.length && <tr><td colSpan={headings.length} className="px-4 py-6 text-center text-slate-500">{orders.length ? 'No orders match your filters.' : 'No approved orders found.'}</td></tr>}</tbody></table></div>
+      {!!rows.length && <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600"><span aria-live="polite">Showing {rows.length} of {orders.length} order{orders.length !== 1 ? 's' : ''}</span></div>}</div></div>
   </div>;
 }

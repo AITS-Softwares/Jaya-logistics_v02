@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Bell, X, Check, CheckCheck, RefreshCw, Settings2, ArrowLeft, ArrowUpRight, ChevronDown, ClipboardCheck, Clock3, AlertCircle, MessageSquare, CheckCircle2 } from 'lucide-react';
 import { notificationRequest, pushSupported, syncPushSubscription, disablePushSubscription } from '@/lib/pushClient';
 import { safeNotificationUrl } from '@/lib/pushPolicy.mjs';
-import { describeActivity, describeWork, groupActivity, groupWork, notificationMatches, splitWork, workListPath } from '@/lib/notificationCenter.mjs';
+import { describeActivity, describeWork, groupActivity, groupWork, notificationMatches, notificationModules, splitWork, workListPath } from '@/lib/notificationCenter.mjs';
 import { adminPushDefaults, adminPushCategories } from '@/lib/adminNotificationPolicy.mjs';
 import { mergePanelWork } from '@/lib/panelWorkPolicy.mjs';
 
@@ -203,7 +203,7 @@ export default function NotificationBell() {
   const unread = activityItems.filter(item => !item.read);
   const groups = groupActivity(activityItems).filter(group => (!unreadOnly || group.unread > 0) && notificationMatches({ ...group, module: group.display.module }, search, moduleFilter));
   const actionGroups = groupWork(actions.filter(record => notificationMatches(record, search, moduleFilter)));
-  const modules = [...new Set([...actions.map(record => record.module), ...activityItems.map(item => describeActivity(item).module)].filter(Boolean))].sort();
+  const modules = notificationModules(actions, waiting, activityItems);
   // A device alert may refer to an older update outside the latest inbox page.
   if (openedNotification) groups.sort((a, b) => Number(b.items.some(item => item._id === openedNotification._id)) - Number(a.items.some(item => item._id === openedNotification._id)));
   const badgeCount = actions.length || unread.length;

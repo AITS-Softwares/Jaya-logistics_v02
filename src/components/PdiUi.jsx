@@ -1,6 +1,7 @@
 export const inputClass = 'rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-yellow-500 disabled:bg-slate-100 disabled:text-slate-500';
 export const countPacked = (order, status) => order.items.filter(item => item.packedStatus === status).length;
 export const dateLabel = value => value ? new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }) : '—';
+export const weightLabel = value => typeof value === 'number' && Number.isFinite(value) ? value.toFixed(3) : '—';
 export function Badge({ children, tone = 'slate' }) {
   const colors = { green: 'bg-green-100 text-green-800', yellow: 'bg-yellow-100 text-yellow-800', red: 'bg-red-100 text-red-800', slate: 'bg-slate-100 text-slate-600' };
   return <span className={`rounded-full px-2 py-1 text-xs font-medium ${colors[tone]}`}>{children}</span>;

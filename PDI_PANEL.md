@@ -8,15 +8,20 @@ Company/Admin users have access through existing admin rules. For existing staff
 
 ## Behaviour
 
-- Each pack row has independent packing status and editable available quantity. Selecting status prefills quantity; subsequent manual edits are retained.
-- Save changed rows only; untouched rows remain pending. Existing entries merge on the server. Quantities must be finite numbers from zero to ordered quantity.
-- For loose cargo without package quantity, use actual weight in its UOM; for nonuniform cargo use nos. Units are displayed explicitly.
+- The inspection list uses the Order Panel's compact table spacing and bounded scrolling layout, with all matching orders shown together. Search and PDI status filters cover all loaded orders; summary counts continue to cover all loaded orders.
+- Approval and reapproval notify active staff with PDI view access through the existing inbox and Web Push queue, scoped to the order's company, operating company and branches. The notification identifies the approved/punched order and opens its PDI inspection directly. Existing device preferences still apply; inspection edits still require edit permission.
+- Notifications also show live pending/in-progress inspections under **Action required**, including orders approved before approval alerts were introduced. These entries use the PDI list's current inspection rules and access scope, disappear on completion and reopen when materials change. Orders awaiting corrections or reopening appear under following stages. PDI is included in the panel filter when it has pending or waiting work.
+- Each pack row has independent packing status and editable **Available Qty (MT)**, based on the order row's actual cargo weight. Fully Packed prefills that weight, Not Packed prefills zero, and manual edits are retained. Package counts remain reference information.
+- Save changed rows only; untouched rows remain pending. Existing entries merge on the server. Available weight must be a finite number from zero to the actual order weight in MT. Shortfall and all PDI previews/summaries use MT. A missing actual weight must be corrected on the source order before inspection.
+- Weight entry applies to every pack type, including nonuniform and loose cargo; package UOM and charged/volumetric weight do not determine available cargo weight. Previous inspection values require confirmation in MT and are retained in stored history; no automatic conversion of package counts is performed. Older clients must reload before saving.
 - Current materials are compared to saved fingerprints. Changed products, quantities, SKU, pack details, route or weight require reinspection. Removed materials no longer count toward completion.
 - Held/cancelled lanes cannot be edited. Ambiguous legacy materials without a route link cannot be edited when a lane is held/cancelled.
 - Inspection edits record before/after history and identity/time. Revision conflicts return HTTP 409; reload before editing again.
 - VNN list shows PDI per order, with expandable material details; shared Order Panel and VNN order detail views show the same latest summary.
 
 ## Verification
+
+`npm run test:pdi` runs inspection rules/API coverage, actual-weight bounds and legacy-data handling, form weight prefills/shortfall and preview labels, list filtering, order approval handlers, live inspection tasks and notification recipient scope checks with mocked persistence.
 
 `node scripts/test-pdi-panel.mjs` tests rules and API handlers with mocked persistence, including partial merge, independent status/quantity, completion, stale materials, invalid IDs/quantities, holds, cancellation, history, conflicts and permission denial.
 

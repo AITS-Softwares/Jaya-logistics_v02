@@ -2145,7 +2145,7 @@ import { handleModuleDelete } from "@/lib/deletion/handler";
 import { validateOrderWeights } from "@/lib/orderWeightValidation.mjs";
 import { companyScopeFilter } from "@/lib/companyScope";
 import VehicleNegotiation from "@/app/api/vehicle-negotiation/VehicleNegotiation";
-import { notifyModuleApprovers, notifyModuleCreateUsers, notifyModuleDecision } from "@/lib/workflowNotifications";
+import { notifyModuleApprovers, notifyModuleCreateUsers, notifyModuleDecision, notifyModulePermissionUsers } from "@/lib/workflowNotifications";
 
 // Register the referenced model before populating plantRows.plantCode below.
 void Plant;
@@ -3145,6 +3145,11 @@ const branchHandlerPATCH = withAuth(async (req, context, user) => {
     }
 
     if (action === 'approve' && orderPanel.panelStatus === 'Approved') {
+      await notifyModulePermissionUsers({
+        user, module: 'PDI Panel', action: 'view', type: 'pdi-inspection-ready',
+        reference: orderPanel.orderPanelNo, url: `/admin/pdi-panel/${orderPanel._id}`,
+        message: `Order ${orderPanel.orderPanelNo} has been approved / punched. Please check the PDI Panel for further PDI inspection.`,
+      });
       await notifyModuleCreateUsers({
         user, module: 'Vehicle Negotiation', panelLabel: 'Order Panel',
         reference: orderPanel.orderPanelNo, url: '/admin/vehicle-negotiation/create',

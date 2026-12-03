@@ -1,4 +1,5 @@
 const modulePaths = {
+  'PDI Panel': '/admin/pdi-panel',
   'Order Panel': '/admin/order-panel', 'Vehicle Negotiation': '/admin/vehicle-negotiation',
   'Pricing Panel': '/admin/pricing-panel', 'Loading Info': '/admin/Loading-Info',
   'Consignment Note': '/admin/Consignment-Note', 'Purchase Panel': '/admin/Purchase-Panel',
@@ -13,12 +14,20 @@ export function workListPath(record) {
   return record.type === 'billing' ? record.path : modulePaths[record.module] || record.path;
 }
 
+export function notificationModules(actions, waiting, activity) {
+  return [...new Set([
+    ...actions.map(record => record.module), ...waiting.map(record => record.module),
+    ...activity.map(item => describeActivity(item).module),
+  ].filter(Boolean))].sort();
+}
+
 export function describeActivity(item) {
   const type = item.type || '';
   let title = 'ERP update';
   let module = item.moduleName || '';
   let tone = 'info';
   if (type === 'correction-unlock-request') { title = 'Correction unlock request'; tone = 'review'; }
+  else if (type === 'pdi-inspection-ready') { title = 'PDI inspection ready'; module ||= 'PDI Panel'; tone = 'review'; }
   else if (type === 'correction-unlock-rejected') { title = 'Unlock request returned'; tone = 'warning'; }
   else if (type === 'order-cancellation-rejected') { title = 'Cancellation request rejected'; tone = 'warning'; }
   else if (type === 'loading-part2-edit-required') { title = 'Loading Part 2 ready for editing'; tone = 'review'; }
@@ -67,6 +76,11 @@ export function splitWork(records) {
 }
 
 export function describeWork(record, { overview = false } = {}) {
+  if (record.type === 'pdi-inspection') return {
+    title: record.actionable ? record.pdiStatus === 'In Progress' ? 'PDI inspection in progress' : 'PDI inspection pending' : 'PDI inspection waiting',
+    message: record.actionable ? `Order ${record.no || ''} has been approved / punched. Check the PDI Panel for further PDI inspection.` : 'Inspection is pending. The order must be open and its corrections approved before inspection can continue.',
+    action: overview ? 'View pending' : 'Open PDI', tone: record.actionable ? 'review' : 'waiting',
+  };
   if (overview) {
     const display = describeWork(record);
     const neutral = {

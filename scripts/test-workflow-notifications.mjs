@@ -13,6 +13,10 @@ const candidates = [
   { _id: 'wrong-pricing-module', modules: { 'Pricing Panel': permitted('approve') }, branchIds: ['b'], accessAllBranches: false, operatingCompanyIds: ['op'] },
   { _id: 'other-branch', modules: { 'Order Panel': permitted('approve') }, branchIds: ['other'], accessAllBranches: false, operatingCompanyIds: ['op'] },
   { _id: 'other-company', modules: { 'Order Panel': permitted('approve') }, branchIds: ['b'], accessAllBranches: false, operatingCompanyIds: ['other'] },
+  { _id: 'inspector', modules: { 'PDI Panel': { selected: true, permissions: { view: true, edit: true } } }, branchIds: ['b'], accessAllBranches: false, operatingCompanyIds: ['op'] },
+  { _id: 'pdi-viewer', modules: { 'PDI Panel': permitted('view') }, branchIds: ['b'], accessAllBranches: false, operatingCompanyIds: ['op'] },
+  { _id: 'pdi-other-branch', modules: { 'PDI Panel': permitted('view') }, branchIds: ['other'], accessAllBranches: false, operatingCompanyIds: ['op'] },
+  { _id: 'pdi-other-operating-company', modules: { 'PDI Panel': permitted('view') }, branchIds: ['b'], accessAllBranches: false, operatingCompanyIds: ['other'] },
 ];
 let inserted = [];
 let companyFilter;
@@ -24,9 +28,16 @@ const deps = {
   canAccessBranches, key: String, safeNotificationUrl,
 };
 const source = fs.readFileSync('src/lib/workflowNotifications.js','utf8').replace(/^import .*;\r?\n/gm, '').replace(/export /g,'');
-const helpers = new Function(...Object.keys(deps), `${source}\nreturn {notifyModuleApprovers,notifyModuleCreateUsers,notifyModuleDecision};`)(...Object.values(deps));
+const helpers = new Function(...Object.keys(deps), `${source}\nreturn {notifyModuleApprovers,notifyModuleCreateUsers,notifyModuleDecision,notifyModulePermissionUsers};`)(...Object.values(deps));
 const user = { id: 'actor', type: 'user', companyId: 'company', activeOperatingCompanyId: 'op' };
 const id = '507f1f77bcf86cd799439011';
+await helpers.notifyModulePermissionUsers({ user, module: 'PDI Panel', action: 'view', type: 'pdi-inspection-ready', reference: 'OP-1', url: `/admin/pdi-panel/${id}`, message: 'Order OP-1 approved / punched. Check the PDI Panel for inspection.' });
+assert.deepEqual(inserted.map(row => row.assignedTo), ['inspector', 'pdi-viewer'], 'PDI handoff respects branch, operating company and PDI view access');
+assert.equal(companyFilter.companyId, 'company');
+assert.deepEqual(companyFilter.isActive, { $ne: false });
+assert.equal(inserted[0].sourceModel, 'OrderPanel');
+assert.equal(inserted[0].sourceRecordId, 'source');
+assert.deepEqual(inserted[0].branchIds, ['b']);
 await helpers.notifyModuleApprovers({ user, module: 'Order Panel', panelLabel: 'Order Panel', reference: 'OP-1', url: `/admin/order-panel/${id}` });
 assert.equal(companyFilter.companyId, 'company');
 assert.deepEqual(inserted.map(row => row.assignedTo), ['approver']);

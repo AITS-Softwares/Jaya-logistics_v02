@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { PANEL_WORK, buildPanelWorkSummaries, panelApprovalFilter, mergePanelWork } from '../src/lib/panelWorkPolicy.mjs';
+import { PANEL_WORK, buildPanelWorkSummaries, panelApprovalFilter, mergePanelWork, panelWorkPermission } from '../src/lib/panelWorkPolicy.mjs';
 const grant = (...actions) => ({ selected: true, permissions: Object.fromEntries(actions.map(action => [action, true])) });
 const calls = [];
 const deps = { countCreation: async panel => { calls.push('create:' + panel.key); return panel.key === 'loading' ? 1 : 0; }, countApproval: async panel => { calls.push('approve:' + panel.key); return panel.key === 'loading' ? 3 : 0; } };
@@ -69,6 +69,7 @@ const deps2 = {
   withBranchAccess: fn => fn, pushIdentity: async () => user,
   companyScopeFilter: (identity, filter) => { queryUser = identity; return { ...filter, companyId: identity.companyId, subCompanyId: identity.activeOperatingCompanyId }; },
   buildPanelWorkSummaries,
+  panelWorkPermission,
 };
 for (const name of ['OrderPanel','VehicleNegotiation','PricingPanel','LoadingPanel','ConsignmentNote','PurchasePanel','AdvancePayment','POD','BalancePayment']) deps2[name] = model;
 for (const name of ['vnnCreation','pricingCreation','loadingCreation','lrCreation','purchaseCreation','paymentOrPodCreation','balanceCreation']) deps2[name] = async req => { childRequest = req; return Response.json({ success: true, data: { count: 1 } }); };

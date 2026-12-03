@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "test:workflow-controls": "node scripts/test-workflow-controls.mjs",
+    "test:pdi": "node scripts/test-pdi-panel.mjs && node scripts/test-pdi-weights.mjs && node scripts/test-pdi-weight-ui.mjs && node scripts/test-pdi-list.mjs && node scripts/test-pdi-approval-notifications.mjs && node scripts/test-pdi-notification-work.mjs && node scripts/test-workflow-notifications.mjs",
+    "test:dashboard-permissions": "node scripts/test-dashboard-permissions.mjs",
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "node scripts/start-production.mjs",
@@ -15,7 +17,7 @@
     "test:notifications": "node scripts/test-notification-center.mjs && node scripts/test-reapproval-queue-permissions.mjs",
     "test:vnn-replacement": "node scripts/test-cancelled-vnn-replacement.mjs",
     "test:billing-notifications": "node scripts/test-billing-reminders.mjs && node scripts/test-workflow-notifications.mjs",
-    "test:panel-notifications": "node scripts/test-panel-work-summary.mjs",
+    "test:panel-notifications": "node scripts/test-panel-work-summary.mjs && node scripts/test-pdi-notification-work.mjs",
     "mobile:driver:verify": "node scripts/verify-driver-mobile-foundation.mjs",
     "mobile:driver:preflight": "node scripts/verify-driver-mobile-deployment.mjs",
     "mobile:driver:release:verify": "node scripts/verify-driver-android-release.mjs",
