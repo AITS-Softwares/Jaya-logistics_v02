@@ -5838,6 +5838,7 @@ import mongoose from 'mongoose';
 import TransactionFormKeyboardNavigation, { TransactionKeyboardTable, useKeyboardDropdown } from "@/components/TransactionFormKeyboardNavigation";
 import { usePermission } from "../../hooks/usePermission";
 import { isVnnCorrectionOpen } from '@/lib/vnn-correction.mjs';
+import { isVnnPlacementEditable, vnnPlacementInputError } from '@/lib/vnn-placement.mjs';
 import { LPT_1000_BALANCE_ONLY } from "@/lib/purchasePaymentTerms.mjs";
 
 /* =======================
@@ -7275,6 +7276,8 @@ export default function EditVehicleNegotiation() {
   const [voiceUrl, setVoiceUrl] = useState("");
   const [workflow, setWorkflow] = useState({ part1Locked: false, amendmentCount: 0 });
   const [vnnReviewState, setVnnReviewState] = useState('none');
+  const [vnnLifecycle, setVnnLifecycle] = useState({});
+  const [savedPlacement, setSavedPlacement] = useState({});
   const [replacementMode, setReplacementMode] = useState(false);
   const [replacementPanels, setReplacementPanels] = useState([]);
   // const [reapprovalState, setReapprovalState] = useState('none');
@@ -7307,12 +7310,12 @@ export default function EditVehicleNegotiation() {
   const resolvedPurchaseType=vnnPurchaseType(vendors,approval);
 
 
-  const correctionOpen = isVnnCorrectionOpen({reapprovalState:vnnReviewState,workflow});
+  const correctionOpen = isVnnCorrectionOpen({...vnnLifecycle,reapprovalState:vnnReviewState,workflow});
   const isPart1Locked = Boolean(workflow.part1Locked) && !correctionOpen;
   const isPart3Finalized = approval.part3Status === 'Approved' && !correctionOpen;
   const canEditVnn = canEdit('Vehicle Negotiation');
   const canEditPart3 = canEditVnn && !isPart1Locked && !isPart3Finalized;
-  const canEditPlacement = canEdit('Vehicle Negotiation Placement') && isPart1Locked && isPart3Finalized;
+  const canEditPlacement = canEdit('Vehicle Negotiation Placement') && isVnnPlacementEditable({ ...vnnLifecycle, reapprovalState: vnnReviewState, workflow, approval });
   const retryingCancelledReplacement = workflow.cancelledOrderReplacementOnly && approval.part3Status === 'Reject' && vnnReviewState === 'unlocked';
   const cancelledRows = retryingCancelledReplacement ? workflow.cancelledOrderReplacementRows || [] : orders.filter(row => ['cancelled', 'canceled'].includes(String(row.sourceOrderStatus || '').trim().toLowerCase()));
   const canReplaceCancelledOrders = canEditVnn && isPart1Locked && cancelledRows.length > 0 && (isPart3Finalized && vnnReviewState === 'none' || retryingCancelledReplacement);
@@ -7407,6 +7410,8 @@ export default function EditVehicleNegotiation() {
       const vn = data.data;
       setWorkflow(vn.workflow || { part1Locked: false, amendmentCount: 0 });
       setVnnReviewState(vn.reapprovalState || 'none');
+      setVnnLifecycle({ upstreamPending: vn.upstreamPending, cancellation: vn.cancellation, panelStatus: vn.panelStatus });
+      setSavedPlacement({ vehicleNo: vn.approval?.vehicleNo, mobile: vn.approval?.mobile });
       // setReapprovalState(vn.reapprovalState || 'none');
 
       setVnnNumber(vn.vnnNo || "");
@@ -8008,7 +8013,7 @@ export default function EditVehicleNegotiation() {
   // const handleUpdate = async ({ redirect = true, submit = false } = {}) => {
   //   const submitForApproval = submit || reapprovalState === 'unlocked';
   const handleUpdate = async ({ redirect = true, submit = false } = {}) => {
-    const isPlacementSave = isPart1Locked && isPart3Finalized;
+    const isPlacementSave = (isPart1Locked && isPart3Finalized) || (correctionOpen && !canEditVnn && canEditPlacement);
     const finalFix = parseVnnFixedRate(approval.finalFix);
     if (!isPlacementSave && finalFix === null) {
       setSaveError(INVALID_VNN_FIXED_RATE);
@@ -8039,12 +8044,12 @@ export default function EditVehicleNegotiation() {
       return false;
     }
 
-    if (isPlacementSave && !String(approval.vehicleNo || '').trim()) {
-      alert("Vehicle Number is required.");
-      return false;
-    }
-    if (canEditPlacement && isPart1Locked && isPart3Finalized && !/^\d{10}$/.test(String(approval.mobile || ""))) {
-      alert("Mobile number must contain exactly 10 digits.");
+    const placement = { vehicleNo: approval.vehicleNo, mobile: approval.mobile };
+    const savingCorrectionPlacement = correctionOpen && canEditPlacement &&
+      [approval.vehicleNo, approval.mobile, savedPlacement.vehicleNo, savedPlacement.mobile].some(value => String(value || '').trim());
+    const placementError = (isPlacementSave || savingCorrectionPlacement) && vnnPlacementInputError(placement);
+    if (placementError) {
+      alert(placementError);
       return false;
     }
 
@@ -8061,6 +8066,7 @@ export default function EditVehicleNegotiation() {
       const payload = {
         id: negotiationId,
         ...(submit ? { submitVnn: true } : {}),
+        ...(savingCorrectionPlacement ? { placement } : {}),
         header: {
           ...header,
           customerName: selectedCustomer?.customerName || '',
@@ -8161,7 +8167,7 @@ export default function EditVehicleNegotiation() {
           ? `/api/vehicle-negotiation/${negotiationId}/part3`
           : '/api/vehicle-negotiation';
       const res = await fetch(endpoint, {
-        method: isPart1Locked ? 'PATCH' : 'PUT',
+        method: isPlacementSave || isPart1Locked ? 'PATCH' : 'PUT',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -8596,7 +8602,7 @@ export default function EditVehicleNegotiation() {
                     </svg>
                     Updating...
                   </span>
-                ) : (isPart1Locked ? 'Save Vehicle Placement' : 'Save VNN')}
+                ) : (isPart1Locked || !canEditVnn && canEditPlacement ? 'Save Vehicle Placement' : 'Save VNN')}
               </button>}
               {!isPart1Locked && canEditVnn ? (
                 <button onClick={() => handleWorkflowAction('lock-part1')} disabled={saving} className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:bg-slate-400">
