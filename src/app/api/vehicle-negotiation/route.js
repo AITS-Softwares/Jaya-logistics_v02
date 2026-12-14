@@ -3405,6 +3405,8 @@ import { validateOpenOrderRows } from '@/lib/orderRowStatus';
 import { handleModuleDelete } from '@/lib/deletion/handler';
 import mongoose from 'mongoose';
 import { isVnnCorrectionOpen, openVnnCorrectionParts } from '@/lib/vnn-correction.mjs';
+import { vnnPlacementInputError } from '@/lib/vnn-placement.mjs';
+import { syncOperationalDriverProfile } from '@/lib/driverOperationalSync';
 import { getFinalVnnStatus, getVnnListStatus, isVnnReadyForDownstream, withVnnDisplayData } from '@/lib/vehicleNegotiationWorkflow';
 import { notifyModuleApprovers, notifyModuleCreateUsers, notifyModuleDecision } from '@/lib/workflowNotifications';
 import { applyApprovedVnnLocationRemarks, assertSourcesCurrent, captureSourceDependencies, recordApprovedRevision, withApprovedVnnLocationRemarks } from '@/lib/reapprovalService';
@@ -4134,7 +4136,7 @@ async function branchHandlerPUT(req) {
 
     if (isApprovalUpdate) return NextResponse.json({ success: false, message: 'Use the combined VNN approval action to approve or reject Parts 1 and 3 together.' }, { status: 409 });
 
-    const isGeneralEdit = body.approval || body.header || body.orders || body.negotiation ||
+    const isGeneralEdit = body.placement || body.approval || body.header || body.orders || body.negotiation ||
       body.vendors || body.selectedOrderPanels ||
       body.voiceUrl !== undefined || body.voiceFileInfo;
 
@@ -4181,6 +4183,17 @@ async function branchHandlerPUT(req) {
 
     const wasReadyForDownstream = isVnnReadyForDownstream(vehicleNegotiation);
     const correctionOpen = isVnnCorrectionOpen(vehicleNegotiation);
+    // Explicit placement corrections require their own permission even when
+    // saved together with Parts 1 and 3. Legacy approval payloads cannot write them.
+    if (body.placement !== undefined) {
+      const placementModule = user.modules?.['Vehicle Negotiation Placement'];
+      const canEditPlacement = user.type === 'company' || user.roles?.includes('Admin') ||
+        placementModule?.selected && placementModule.permissions?.edit === true;
+      if (!canEditPlacement) return NextResponse.json({ success: false, message: 'Vehicle Negotiation Placement edit permission is required.' }, { status: 403 });
+      if (!correctionOpen) return NextResponse.json({ success: false, message: 'Use the vehicle placement save action outside an unlocked correction.' }, { status: 409 });
+      const inputError = vnnPlacementInputError(body.placement);
+      if (inputError) return NextResponse.json({ success: false, message: inputError }, { status: 422 });
+    }
     if (correctionOpen && isGeneralEdit) openVnnCorrectionParts(vehicleNegotiation);
 
     if (vehicleNegotiation.workflow?.cancelledOrderReplacementOnly && isGeneralEdit) {
@@ -4406,6 +4419,15 @@ async function branchHandlerPUT(req) {
       vehicleNegotiation.approval.purchaseType=vnnPurchaseType(vehicleNegotiation.vendors,vehicleNegotiation.approval);
       if(body.approval?.commercialRemarks!==undefined)vehicleNegotiation.approval.commercialRemarks=String(body.approval.commercialRemarks);
     }
+    if (body.placement !== undefined) {
+      vehicleNegotiation.approval.vehicleNo = String(body.placement.vehicleNo).trim();
+      vehicleNegotiation.approval.mobile = String(body.placement.mobile).trim();
+      vehicleNegotiation.workflow ||= {};
+      vehicleNegotiation.workflow.placementCompletedAt = new Date();
+      vehicleNegotiation.workflow.placementCompletedBy = user.id || null;
+      vehicleNegotiation.workflow.audit ||= [];
+      vehicleNegotiation.workflow.audit.push({ action: 'vehicle-placement-saved', by: user.id || null, at: new Date() });
+    }
     // Saving an amendment keeps both parts open until explicit submission.
     if (isGeneralEdit && ['unlocked', 'pendingReapproval'].includes(vehicleNegotiation.reapprovalState)) {
       vehicleNegotiation.approval.part1Status = 'Pending';
@@ -4439,6 +4461,8 @@ async function branchHandlerPUT(req) {
     } else {
       await vehicleNegotiation.save();
     }
+
+    if (body.placement !== undefined) await syncOperationalDriverProfile({ companyId: user.companyId, driverName: vehicleNegotiation.approval.driverName, mobile: vehicleNegotiation.approval.mobile, licenceNumber: vehicleNegotiation.approval.drivingLicense, source: 'vnn', sourceReference: vehicleNegotiation.vnnNo, createdBy: user.id });
 
     if (!wasReadyForDownstream && isVnnReadyForDownstream(vehicleNegotiation)) {
       await Promise.all([

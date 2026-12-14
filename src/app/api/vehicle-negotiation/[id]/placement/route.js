@@ -6,9 +6,12 @@ import VehicleNegotiation from '@/app/api/vehicle-negotiation/VehicleNegotiation
 import { getTokenFromHeader, verifyJWT } from '@/lib/auth';
 import { activeOperatingCompanyId, companyScopeFilter } from '@/lib/companyScope';
 import { isVnnReadyForDownstream } from '@/lib/vehicleNegotiationWorkflow';
-import { notifyModuleCreateUsers } from '@/lib/workflowNotifications';
+import { notifyModuleCreateUsers, notifyModuleApprovers } from '@/lib/workflowNotifications';
 import { recordApprovedRevision } from '@/lib/reapprovalService';
 import { syncOperationalDriverProfile } from '@/lib/driverOperationalSync';
+import { isVnnCorrectionOpen } from '@/lib/vnn-correction.mjs';
+import { vnnPlacementInputError } from '@/lib/vnn-placement.mjs';
+import { hasVnnPlacementUsage } from '@/lib/vnnPlacementUsage';
 
 const MODULE = 'Vehicle Negotiation Placement';
 
@@ -38,25 +41,22 @@ async function branchHandlerPATCH(req, { params }) {
 
   const body = await req.json();
   const data = body.approval || {};
-  const required = ['vehicleNo', 'mobile'];
-  if (required.some((key) => !String(data[key] || '').trim())) {
-    return NextResponse.json({ success: false, message: 'Vehicle Number and Mobile are required.' }, { status: 422 });
-  }
-  if (!/^\d{10}$/.test(String(data.mobile).trim())) {
-    return NextResponse.json({ success: false, message: 'Mobile number must contain exactly 10 digits.' }, { status: 422 });
-  }
+  const inputError = vnnPlacementInputError(data);
+  if (inputError) return NextResponse.json({ success: false, message: inputError }, { status: 422 });
 
   await dbConnect();
   const record = await VehicleNegotiation.findOne(companyScopeFilter(auth.user, { _id: id }));
   if (!record) return NextResponse.json({ success: false, message: 'Vehicle Negotiation not found.' }, { status: 404 });
+  if (['cancelled', 'review'].includes(record.cancellation?.state) || record.panelStatus === 'Cancelled') return NextResponse.json({ success: false, message: 'Vehicle placement cannot be changed while this VNN is cancelled or under cancellation review.' }, { status: 409 });
   if (record.upstreamPending?.length || record.reapprovalState === 'blockedByUpstream') return NextResponse.json({ success: false, message: 'This Vehicle Negotiation is blocked by an upstream correction.' }, { status: 409 });
-  if (record.reapprovalState === 'pendingApproval' || record.reapprovalState === 'syncFailed') return NextResponse.json({ success: false, message: 'This Vehicle Negotiation is waiting for approval or admin sync recovery.' }, { status: 409 });
+  if (['pendingApproval', 'pendingReapproval', 'syncFailed'].includes(record.reapprovalState)) return NextResponse.json({ success: false, message: 'This Vehicle Negotiation is waiting for approval or admin sync recovery.' }, { status: 409 });
   const wasReadyForDownstream = isVnnReadyForDownstream(record);
-  if (wasReadyForDownstream && !['unlocked', 'pendingApproval', 'pendingReapproval'].includes(record.reapprovalState)) return NextResponse.json({ success: false, message: 'Approved Vehicle Negotiation placement is locked. Ask an admin to unlock it first.' }, { status: 409 });
-  if (record.approval?.part3Status !== 'Approved') {
+  const correctionOpen = isVnnCorrectionOpen(record);
+  if (record.reapprovalState === 'unlocked' && !correctionOpen) return NextResponse.json({ success: false, message: 'Vehicle placement cannot be changed during a cancelled-order-only correction.' }, { status: 409 });
+  if (!correctionOpen && await hasVnnPlacementUsage(record, auth.user)) return NextResponse.json({ success: false, message: 'This VNN is used in downstream documents. Ask an admin to unlock it before changing vehicle placement.' }, { status: 409 });
+  if (record.approval?.part3Status !== 'Approved' && !correctionOpen) {
     return NextResponse.json({ success: false, message: 'Vehicle placement becomes available only after Part 3 approval.' }, { status: 409 });
   }
-  // const wasReadyForDownstream = isVnnReadyForDownstream(record);
 
   record.approval.vehicleNo = String(data.vehicleNo).trim();
   // Optional driver details must not erase existing values when omitted.
@@ -70,11 +70,14 @@ async function branchHandlerPATCH(req, { params }) {
   record.workflow.placementCompletedAt = new Date();
   record.workflow.placementCompletedBy = auth.user.id || null;
   record.workflow.audit.push({ action: 'vehicle-placement-saved', by: auth.user.id || null, at: new Date() });
-  if (['unlocked', 'pendingApproval', 'pendingReapproval'].includes(record.reapprovalState)) {
+  if (correctionOpen) {
     record.approval.part1Status = 'Pending';
     record.approval.part3Status = 'Pending';
     record.panelStatus = 'Submitted';
     record.reapprovalState = 'pendingApproval';
+    record.workflow.part1Locked = true;
+    record.workflow.part1LockedAt = new Date();
+    record.workflow.part1LockedBy = auth.user.id || null;
   }
   await record.save();
   await syncOperationalDriverProfile({
@@ -87,10 +90,12 @@ async function branchHandlerPATCH(req, { params }) {
     createdBy: auth.user.id,
   });
 
-  if (!wasReadyForDownstream && isVnnReadyForDownstream(record)) {
+  if (isVnnReadyForDownstream(record)) {
     try { await recordApprovedRevision('vnn', record._id, auth.user); }
     catch (syncError) { return NextResponse.json({ success: false, message: `Placement saved, but downstream sync failed and is blocked for admin retry: ${syncError.message}` }, { status: 503 }); }
   }
+
+  if (correctionOpen) await notifyModuleApprovers({ user: auth.user, module: 'Vehicle Negotiation', panelLabel: 'Vehicle Negotiation', reference: record.vnnNo, url: `/admin/vehicle-negotiation/${id}` });
 
   if (!wasReadyForDownstream && isVnnReadyForDownstream(record)) {
     await Promise.all([
