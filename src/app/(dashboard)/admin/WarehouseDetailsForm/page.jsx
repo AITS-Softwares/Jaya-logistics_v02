@@ -1,5 +1,6 @@
 "use client";
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import CountryStateSearch from "@/components/CountryStateSearch";
@@ -170,10 +171,13 @@ export default function WarehouseDetailsForm() {
             <h1 className="text-2xl font-extrabold tracking-tight text-gray-900">Warehouses</h1>
             <p className="text-sm text-gray-400 mt-0.5">{warehouses.length} total warehouses</p>
           </div>
-          <button onClick={openMainModal}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
-            <FaPlus className="text-xs" /> Add Warehouse
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <MasterWorkbook masterKey="Warehouse Details" />
+            <button onClick={openMainModal}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
+              <FaPlus className="text-xs" /> Add Warehouse
+            </button>
+          </div>
         </div>
 
         {/* ── Stat Cards ── */}

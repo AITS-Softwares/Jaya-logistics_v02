@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
+import { getIciciEnvironment, isIciciInquiryEnabled, isIciciQueueApiSkipped } from "./paymentQueueConfig.mjs";
 
 const SANDBOX_HOST = "apibankingonesandbox.icicibank.com";
 const DEFAULT_TRANSACTION_URL = `https://${SANDBOX_HOST}/api/Corporate/CIB_SV/v1/Transaction`;
 const DEFAULT_INQUIRY_URL = `https://${SANDBOX_HOST}/api/Corporate/CIB_SV/v1/TransactionInquiry`;
 const DEFAULT_NEFT_STATUS_URL = `https://${SANDBOX_HOST}/api/v1/CIBNEFTStatus_SV`;
 
-function readPem(name) {
-  return String(process.env[name] || "").replace(/\\n/g, "\n").trim();
+function readPem(value) {
+  return String(value || "").replace(/\\n/g, "\n").trim();
 }
 
 function validationError(message) {
@@ -15,40 +16,50 @@ function validationError(message) {
   return error;
 }
 
-function getConfig() {
-  if (process.env.ICICI_CIB_ENABLED !== "true") {
-    throw new Error("ICICI CIB sandbox is not enabled. Configure the server-side ICICI_CIB settings first.");
+function getConfig(action) {
+  const environment = getIciciEnvironment();
+  if (action === "submit" ? isIciciQueueApiSkipped() : !isIciciInquiryEnabled()) {
+    throw new Error(`ICICI CIB ${action === "submit" ? "submission" : "status inquiry"} is not enabled for this server.`);
   }
-  const transactionUrl = process.env.ICICI_CIB_TRANSACTION_URL || DEFAULT_TRANSACTION_URL;
-  const inquiryUrl = process.env.ICICI_CIB_INQUIRY_URL || DEFAULT_INQUIRY_URL;
-  const neftStatusUrl = process.env.ICICI_CIB_NEFT_STATUS_URL || DEFAULT_NEFT_STATUS_URL;
-  for (const endpoint of [transactionUrl, inquiryUrl, neftStatusUrl]) {
-    const parsed = new URL(endpoint);
-    if (parsed.protocol !== "https:" || parsed.hostname !== SANDBOX_HOST) {
-      throw new Error("ICICI integration is restricted to the documented sandbox host.");
+  const prefix = `ICICI_CIB_${environment.toUpperCase()}_`;
+  const uat = environment === "uat";
+  const setting = name => process.env[prefix + name]?.trim() || (uat ? process.env["ICICI_CIB_" + name]?.trim() : "");
+  const hosts = new Set((process.env[prefix + "ALLOWED_HOSTS"] || (uat ? SANDBOX_HOST : ""))
+    .split(",").map(value => value.trim().toLowerCase()).filter(Boolean));
+
+  function approvedEndpoint(name, fallback) {
+    const configured = setting(name) || (uat ? fallback : "");
+    let url;
+    try { url = new URL(configured); } catch {
+      throw new Error(`ICICI CIB configuration is incomplete: set a valid ${prefix + name}.`);
     }
+    if (url.protocol !== "https:" || url.username || url.password || url.hash || url.port ||
+      !url.hostname.endsWith(".icicibank.com") || !hosts.has(url.hostname) ||
+      (!uat && /sandbox|(?:^|[.-])uat/i.test(url.hostname))) {
+      throw new Error(`ICICI CIB configuration is incomplete: ${prefix + name} must use an approved ${environment} bank host.`);
+    }
+    return url.href;
   }
 
   const required = [
-    "ICICI_CIB_AGGRID", "ICICI_CIB_AGGRNAME", "ICICI_CIB_CORPID", "ICICI_CIB_USERID",
-    "ICICI_CIB_URN", "ICICI_CIB_DEBIT_ACCOUNT", "ICICI_CIB_TXNTYPE", "ICICI_CIB_SERVICE_NAME",
+    "AGGRID", "CORPID", "USERID", "URN", "TXNTYPE", "SERVICE_NAME",
+    "BANK_CERTIFICATE_PEM", "CLIENT_PRIVATE_KEY_PEM",
   ];
-  const missing = required.filter((key) => !process.env[key]);
-  const bankCertificate = readPem("ICICI_CIB_BANK_CERTIFICATE_PEM");
-  const clientPrivateKey = readPem("ICICI_CIB_CLIENT_PRIVATE_KEY_PEM");
-  if (!bankCertificate) missing.push("ICICI_CIB_BANK_CERTIFICATE_PEM");
-  if (!clientPrivateKey) missing.push("ICICI_CIB_CLIENT_PRIVATE_KEY_PEM");
-  if (missing.length) throw new Error(`ICICI CIB sandbox configuration is incomplete: ${missing.join(", ")}`);
+  if (action === "submit") required.push("AGGRNAME", "DEBIT_ACCOUNT");
+  const missing = required.filter(key => !setting(key)).map(key => prefix + key);
+  if (missing.length) throw new Error(`ICICI CIB configuration is incomplete: ${missing.join(", ")}`);
+  const bankCertificate = readPem(setting("BANK_CERTIFICATE_PEM"));
+  const clientPrivateKey = readPem(setting("CLIENT_PRIVATE_KEY_PEM"));
 
-  const txnType = String(process.env.ICICI_CIB_TXNTYPE).toUpperCase();
+  const txnType = setting("TXNTYPE").toUpperCase();
   if (!["RTG", "RGS", "IFS", "TPA"].includes(txnType)) {
     throw new Error("ICICI_CIB_TXNTYPE must be RTG, RGS, IFS, or TPA as configured by ICICI.");
   }
-  const oaepHash = String(process.env.ICICI_CIB_OAEP_HASH || "SHA1").toUpperCase();
+  const oaepHash = (setting("OAEP_HASH") || "SHA1").toUpperCase();
   if (!["SHA1", "NONE"].includes(oaepHash)) throw new Error("ICICI_CIB_OAEP_HASH must be SHA1 or NONE.");
   let extraHeaders = {};
   try {
-    extraHeaders = JSON.parse(process.env.ICICI_CIB_EXTRA_HEADERS_JSON || "{}");
+    extraHeaders = JSON.parse(setting("EXTRA_HEADERS_JSON") || "{}");
   } catch {
     throw new Error("ICICI_CIB_EXTRA_HEADERS_JSON must contain a JSON object of bank-approved headers.");
   }
@@ -57,18 +68,21 @@ function getConfig() {
   }
 
   return {
-    transactionUrl, inquiryUrl, neftStatusUrl, txnType,
-    aggrid: process.env.ICICI_CIB_AGGRID,
-    aggrname: process.env.ICICI_CIB_AGGRNAME,
-    corpid: process.env.ICICI_CIB_CORPID,
-    userid: process.env.ICICI_CIB_USERID,
-    urn: process.env.ICICI_CIB_URN,
-    debitAccount: process.env.ICICI_CIB_DEBIT_ACCOUNT,
-    serviceName: process.env.ICICI_CIB_SERVICE_NAME,
+    ...(action === "submit" && { transactionUrl: approvedEndpoint("TRANSACTION_URL", DEFAULT_TRANSACTION_URL) }),
+    ...(action === "inquiry" && { inquiryUrl: approvedEndpoint("INQUIRY_URL", DEFAULT_INQUIRY_URL) }),
+    ...(action === "neft" && { neftStatusUrl: approvedEndpoint("NEFT_STATUS_URL", DEFAULT_NEFT_STATUS_URL) }),
+    txnType,
+    aggrid: setting("AGGRID"),
+    aggrname: setting("AGGRNAME"),
+    corpid: setting("CORPID"),
+    userid: setting("USERID"),
+    urn: setting("URN"),
+    debitAccount: setting("DEBIT_ACCOUNT"),
+    serviceName: setting("SERVICE_NAME"),
     extraHeaders,
     bankCertificate, clientPrivateKey, oaepHash,
-    clientPrivateKeyPassphrase: process.env.ICICI_CIB_CLIENT_PRIVATE_KEY_PASSPHRASE || undefined,
-    timeoutMs: Math.max(1000, Number(process.env.ICICI_CIB_TIMEOUT_MS) || 20000),
+    clientPrivateKeyPassphrase: setting("CLIENT_PRIVATE_KEY_PASSPHRASE") || undefined,
+    timeoutMs: Math.max(1000, Math.min(20000, Number(setting("TIMEOUT_MS")) || 20000)),
   };
 }
 
@@ -122,6 +136,7 @@ async function postEncrypted(url, payload, config) {
     try {
       response = await fetch(url, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/json", Accept: "application/json", ...config.extraHeaders },
       body: encryptedBody,
       signal: controller.signal,
@@ -220,7 +235,7 @@ function transactionPayload(config, payment, uniqueId, kind) {
 }
 
 export async function submitCibPayment({ kind, payment, uniqueId }) {
-  const config = getConfig();
+  const config = getConfig("submit");
   const payload = transactionPayload(config, payment, uniqueId, kind);
   let response;
   try {
@@ -233,7 +248,7 @@ export async function submitCibPayment({ kind, payment, uniqueId }) {
 }
 
 export async function inquireCibPayment({ uniqueId }) {
-  const config = getConfig();
+  const config = getConfig("inquiry");
   const response = await postEncrypted(config.inquiryUrl, {
     AGGRID: config.aggrid,
     CORPID: config.corpid,
@@ -245,7 +260,7 @@ export async function inquireCibPayment({ uniqueId }) {
 }
 
 export async function inquireCibNeftPayment({ utrNumber }) {
-  const config = getConfig();
+  const config = getConfig("neft");
   const response = await postEncrypted(config.neftStatusUrl, {
     AGGRID: config.aggrid,
     CORPID: config.corpid,

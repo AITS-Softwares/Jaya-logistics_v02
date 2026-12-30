@@ -1622,7 +1622,8 @@ import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
 // }
 
 import { withBranchAccess } from '@/lib/branchAccess';
-import { isIciciQueueApiSkipped, generateLocalPaymentQueue } from '@/lib/paymentQueueConfig.mjs';
+import { getIciciEnvironment, isIciciInquiryEnabled, isIciciQueueApiSkipped, generateLocalPaymentQueue } from '@/lib/paymentQueueConfig.mjs';
+import { iciciPaymentEnvironment, refreshPendingIciciBatch } from '@/lib/iciciPendingStatus.mjs';
 import { NextResponse } from "next/server";
 import connectDb from "@/lib/db";
 import AdvancePayment from "./AdvancePayment";
@@ -2642,6 +2643,68 @@ async function branchHandlerPATCH(req) {
     const id = url.searchParams.get("id");
     const action = url.searchParams.get("action");
 
+    async function checkBankStatus(payment) {
+      const uniqueId = payment.bankIntegration.uniqueId;
+      const previousUpdatedAt = payment.updatedAt;
+      const result = await inquireCibPayment({ uniqueId });
+      const transactionNotFound = normalizeCibStatus(result.status) === 'UNKNOWN' && /transaction not found|invalid inquiry req id.*unique id/i.test(result.message || '');
+      const retryAllowed = transactionNotFound && payment.bankIntegration.submittedAt && Date.now() - new Date(payment.bankIntegration.submittedAt).getTime() >= 2 * 60 * 60 * 1000;
+      let bankStatus = retryAllowed ? 'NOT_FOUND' : normalizeCibStatus(result.status);
+      let bankMessage = result.message;
+      let bankRequestId = result.requestId;
+      let bankUtr = result.utr;
+      if (payment.bankIntegration.transactionType === 'RGS' && bankStatus === 'SUCCESS') {
+        const utr = bankUtr || payment.bankIntegration.utrNumber;
+        if (!utr) { bankStatus = 'PENDING FOR PROCESSING'; bankMessage = 'Awaiting UTR and final bank credit confirmation.'; }
+        else {
+          const neftResult = await inquireCibNeftPayment({ utrNumber: utr });
+          bankStatus = neftResult.status; bankMessage = neftResult.message;
+          bankRequestId = neftResult.requestId || bankRequestId; bankUtr = neftResult.utr || bankUtr;
+        }
+      }
+      payment.bankIntegration.bankStatus = bankStatus;
+      payment.bankIntegration.requestId = bankRequestId || payment.bankIntegration.requestId;
+      payment.bankIntegration.utrNumber = bankUtr || payment.bankIntegration.utrNumber;
+      payment.bankIntegration.message = bankMessage;
+      payment.bankIntegration.responseCode = result.responseCode;
+      payment.bankIntegration.checkedAt = new Date();
+      payment.bankIntegration.lastError = '';
+      payment.bankIntegration.events = [...(payment.bankIntegration.events || []), { event: payment.bankIntegration.transactionType === 'RGS' && bankStatus !== normalizeCibStatus(result.status) ? 'NEFT_INCREMENTAL_STATUS' : 'STATUS_INQUIRY', bankStatus, message: bankMessage, requestId: bankRequestId, utrNumber: bankUtr, at: new Date() }].slice(-50);
+      if (bankUtr) payment.paymentDetails.transactionId = bankUtr;
+      if (bankStatus === 'SUCCESS') {
+        payment.paymentDetails.paymentStatus = 'Completed';
+        payment.status = 'Completed';
+        payment.queueGenerated = true;
+      } else if (bankStatus === 'FAILURE' || bankStatus === 'REVERSED') {
+        payment.paymentDetails.paymentStatus = 'Rejected';
+        payment.status = 'Rejected';
+      } else if (retryAllowed) {
+        payment.queueGenerated = false;
+        payment.paymentDetails.paymentStatus = 'Pending';
+        payment.status = 'Pending';
+      }
+      if (!['SUCCESS', 'FAILURE', 'REVERSED'].includes(bankStatus) && !retryAllowed && ['Paid', 'Completed'].includes(payment.paymentDetails.paymentStatus)) { payment.paymentDetails.paymentStatus = 'Approved'; payment.status = 'Approved'; }
+      recordPaymentSettlement('advance', payment, user, hasPermission(user, 'approve'));
+      if (previousUpdatedAt) payment.$where = { updatedAt: previousUpdatedAt };
+      await payment.save();
+      paymentEmailResult = await maybeSendPaymentConfirmation('advance', payment, user);
+      await syncPodAdvanceForPurchase(user, payment.purchaseNo);
+      return { paymentNo: payment.paymentNo, bankStatus, retryAllowed: !!retryAllowed, queueGenerated: payment.queueGenerated, uniqueId, requestId: payment.bankIntegration.requestId, utrNumber: payment.bankIntegration.utrNumber, checkedAt: payment.bankIntegration.checkedAt };
+    }
+
+    if (action === 'check-pending-status') {
+      if (!isIciciInquiryEnabled()) return paymentReply({ success: false, message: 'ICICI status inquiry is disabled for this server.' }, { status: 409 });
+      const cursor = url.searchParams.get('cursor');
+      if (cursor && !isValidObjectId(cursor)) return paymentReply({ success: false, message: 'Invalid refresh cursor.' }, { status: 400 });
+      const data = await refreshPendingIciciBatch({
+        model: AdvancePayment,
+        scope: filter => companyScopeFilter(user, filter),
+        environment: getIciciEnvironment(), cursor,
+        statusField: 'paymentDetails.paymentStatus', check: checkBankStatus,
+      });
+      return NextResponse.json({ success: true, data });
+    }
+
     // Get body for actions that need additional data
     let body = {};
     try {
@@ -2707,6 +2770,9 @@ async function branchHandlerPATCH(req) {
         return paymentReply({ success: true, message: 'Payment queue generated successfully.', data });
       }
       if (payment.bankIntegration?.provider === 'ERP_QUEUE') return paymentReply({ success: false, message: 'This payment already has a generated queue. It will not be submitted again when bank API calling resumes.' }, { status: 409 });
+      if (payment.bankIntegration?.provider === 'ICICI_CIB' && iciciPaymentEnvironment(payment) !== getIciciEnvironment()) {
+        return paymentReply({ success: false, message: 'This payment belongs to a different ICICI environment.' }, { status: 409 });
+      }
 
       const uniqueId = payment.bankIntegration?.uniqueId || stableIciciUniqueId('advance', payment._id);
       let supplier = null;
@@ -2730,7 +2796,7 @@ async function branchHandlerPATCH(req) {
         if (bankError.code !== 'ICICI_UNCERTAIN') return paymentReply({ success: false, message: 'Could not prepare the ICICI request. Check the server certificate configuration.' }, { status: 500 });
         payment.bankIntegration = {
           ...(payment.bankIntegration?.toObject?.() || payment.bankIntegration || {}),
-          provider: 'ICICI_CIB', uniqueId, transactionType: bankError.transactionType || '', bankStatus: 'UNCERTAIN', submittedAt: new Date(),
+          provider: 'ICICI_CIB', environment: getIciciEnvironment(), uniqueId, transactionType: bankError.transactionType || '', bankStatus: 'UNCERTAIN', submittedAt: new Date(),
           lastError: String(bankError.message || 'ICICI response was not received').slice(0, 500),
         };
         payment.bankIntegration.events = [...(payment.bankIntegration.events || []), { event: 'SUBMISSION_UNCERTAIN', bankStatus: 'UNCERTAIN', message: payment.bankIntegration.lastError, at: new Date() }].slice(-50);
@@ -2748,7 +2814,7 @@ async function branchHandlerPATCH(req) {
       let bankStatus = !result.accepted && !result.rejected ? 'UNCERTAIN' : normalizeCibStatus(result.status);
       if (bankStatus === 'SUCCESS' && result.transactionType === 'RGS') bankStatus = 'PENDING FOR PROCESSING';
       payment.bankIntegration = {
-        provider: 'ICICI_CIB', uniqueId, transactionType: result.transactionType, bankStatus,
+        provider: 'ICICI_CIB', environment: getIciciEnvironment(), uniqueId, transactionType: result.transactionType, bankStatus,
         requestId: result.requestId, utrNumber: result.utr, message: result.message,
         responseCode: result.responseCode, submittedAt: new Date(), checkedAt: new Date(), lastError: '',
         events: [...(payment.bankIntegration?.events || []), { event: 'PAYMENT_SUBMITTED', bankStatus, message: result.message, requestId: result.requestId, utrNumber: result.utr, at: new Date() }].slice(-50),
@@ -2796,53 +2862,11 @@ async function branchHandlerPATCH(req) {
     }
 
     if (action === 'check-status') {
-      if (isIciciQueueApiSkipped()) return paymentReply({ success: false, message: 'ICICI API calls are disabled while ICICI_CIB_SKIP_QUEUE_API=true. Use manual payment confirmation for local queues.' }, { status: 409 });
-      if (payment.bankIntegration?.provider === 'ERP_QUEUE') return paymentReply({ success: false, message: 'No bank submission exists for this generated queue.' }, { status: 409 });
-      const uniqueId = payment.bankIntegration?.uniqueId;
-      if (!uniqueId) return paymentReply({ success: false, message: 'No ICICI transaction ID exists for this payment.' }, { status: 400 });
-      const result = await inquireCibPayment({ uniqueId });
-      const transactionNotFound = normalizeCibStatus(result.status) === 'UNKNOWN' && /transaction not found|invalid inquiry req id.*unique id/i.test(result.message || '');
-      const retryAllowed = transactionNotFound && payment.bankIntegration.submittedAt && Date.now() - new Date(payment.bankIntegration.submittedAt).getTime() >= 2 * 60 * 60 * 1000;
-      let bankStatus = retryAllowed ? 'NOT_FOUND' : normalizeCibStatus(result.status);
-      let bankMessage = result.message;
-      let bankRequestId = result.requestId;
-      let bankUtr = result.utr;
-      if (payment.bankIntegration.transactionType === 'RGS' && bankStatus === 'SUCCESS') {
-        const utr = bankUtr || payment.bankIntegration.utrNumber;
-        if (!utr) { bankStatus = 'PENDING FOR PROCESSING'; bankMessage = 'Awaiting UTR and final bank credit confirmation.'; }
-        else {
-          const neftResult = await inquireCibNeftPayment({ utrNumber: utr });
-          bankStatus = neftResult.status; bankMessage = neftResult.message;
-          bankRequestId = neftResult.requestId || bankRequestId; bankUtr = neftResult.utr || bankUtr;
-        }
-      }
-      payment.bankIntegration.bankStatus = bankStatus;
-      payment.bankIntegration.requestId = bankRequestId || payment.bankIntegration.requestId;
-      payment.bankIntegration.utrNumber = bankUtr || payment.bankIntegration.utrNumber;
-      payment.bankIntegration.message = bankMessage;
-      payment.bankIntegration.responseCode = result.responseCode;
-      payment.bankIntegration.checkedAt = new Date();
-      payment.bankIntegration.lastError = '';
-      payment.bankIntegration.events = [...(payment.bankIntegration.events || []), { event: payment.bankIntegration.transactionType === 'RGS' && bankStatus !== normalizeCibStatus(result.status) ? 'NEFT_INCREMENTAL_STATUS' : 'STATUS_INQUIRY', bankStatus, message: bankMessage, requestId: bankRequestId, utrNumber: bankUtr, at: new Date() }].slice(-50);
-      if (bankUtr) payment.paymentDetails.transactionId = bankUtr;
-      if (bankStatus === 'SUCCESS') {
-        payment.paymentDetails.paymentStatus = 'Completed';
-        payment.status = 'Completed';
-        payment.queueGenerated = true;
-      } else if (bankStatus === 'FAILURE' || bankStatus === 'REVERSED') {
-        payment.paymentDetails.paymentStatus = 'Rejected';
-        payment.status = 'Rejected';
-      } else if (retryAllowed) {
-        payment.queueGenerated = false;
-        payment.paymentDetails.paymentStatus = 'Pending';
-        payment.status = 'Pending';
-      }
-      if (!['SUCCESS', 'FAILURE', 'REVERSED'].includes(bankStatus) && !retryAllowed && ['Paid', 'Completed'].includes(payment.paymentDetails.paymentStatus)) { payment.paymentDetails.paymentStatus = 'Approved'; payment.status = 'Approved'; }
-      recordPaymentSettlement('advance', payment, user, hasPermission(user, 'approve'));
-      await payment.save();
-      paymentEmailResult = await maybeSendPaymentConfirmation('advance', payment, user);
-      await syncPodAdvanceForPurchase(user, payment.purchaseNo);
-      return paymentReply({ success: true, data: { paymentNo: payment.paymentNo, bankStatus, retryAllowed: !!retryAllowed, queueGenerated: payment.queueGenerated, uniqueId, requestId: payment.bankIntegration.requestId, utrNumber: payment.bankIntegration.utrNumber, checkedAt: payment.bankIntegration.checkedAt } });
+      if (!isIciciInquiryEnabled()) return paymentReply({ success: false, message: 'ICICI status inquiry is disabled for this server.' }, { status: 409 });
+      if (payment.bankIntegration?.provider !== 'ICICI_CIB' || !payment.bankIntegration.uniqueId) return paymentReply({ success: false, message: 'No ICICI submission exists for this payment.' }, { status: 409 });
+      if (iciciPaymentEnvironment(payment) !== getIciciEnvironment()) return paymentReply({ success: false, message: 'This payment belongs to a different ICICI environment.' }, { status: 409 });
+      const data = await checkBankStatus(payment);
+      return paymentReply({ success: true, data });
     }
 
     // Approve action

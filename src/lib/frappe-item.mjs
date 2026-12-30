@@ -1,4 +1,5 @@
 import { createFrappeClient, isFrappeConfigured } from "@/lib/frappe-client.mjs";
+import { isMasterWorkbookMigration } from "./masterWorkbookContext.mjs";
 
 const DEFAULT_ITEM_GROUP = 'Products';
 const UOM_MAP = {
@@ -61,6 +62,7 @@ export function itemPayload(item, env) {
 }
 
 export async function syncItem(item, { env = process.env, fetchImpl = fetch } = {}) {
+  if (isMasterWorkbookMigration()) return { status: 'not_configured', message: 'ERP sync skipped for workbook migration.' };
   if (!env.FRAPPE_COMPANY_ID || String(item.companyId) !== String(env.FRAPPE_COMPANY_ID)) {
     return { status: 'not_configured' };
   }

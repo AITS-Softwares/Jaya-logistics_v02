@@ -1,5 +1,6 @@
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from 'react';
 import { canUseMasterPermission } from '@/lib/masterPermissionRegistry';
 
@@ -125,7 +126,10 @@ export default function PlantPage() {
 
   return (
     <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold mb-4">Plant Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Plant Master</h1>
+        <MasterWorkbook masterKey="Plants" />
+      </div>
 
       {error && <div className="text-red-500 mb-4">{error}</div>}
 

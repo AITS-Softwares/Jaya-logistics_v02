@@ -52,6 +52,16 @@ const subCompanySchema = new mongoose.Schema(
     isOperatingCompany: { type: Boolean, default: false },
     legalProfile: { type: legalProfileSchema, default: () => ({}) },
     erpNextMapping: { type: erpNextMappingSchema, default: () => ({}) },
+    ewaybillErpNextMapping: {
+      type: new mongoose.Schema({
+        companyId: { type: String, required: true },
+        companyName: { type: String, required: true },
+        gstin: { type: String, required: true },
+        verifiedAt: { type: Date, required: true },
+        verifiedBy: { type: String, required: true },
+      }, { _id: false }),
+      select: false,
+    },
   },
   { timestamps: true }
 );

@@ -1,4 +1,5 @@
 import { createFrappeClient, isFrappeConfigured } from "@/lib/frappe-client.mjs";
+import { isMasterWorkbookMigration } from "./masterWorkbookContext.mjs";
 
 function externalId(customer) {
   return `JAYA-${customer.companyId}-${customer._id}`;
@@ -19,6 +20,7 @@ export function customerPayload(customer, env) {
 }
 
 export async function syncCustomer(customer, { env = process.env, fetchImpl = fetch } = {}) {
+  if (isMasterWorkbookMigration()) return { status: 'not_configured', message: 'ERP sync skipped for workbook migration.' };
   // Scope credentials to one local company to prevent cross-company exports.
   if (!env.FRAPPE_COMPANY_ID || String(customer.companyId) !== String(env.FRAPPE_COMPANY_ID)) {
     return { status: 'not_configured' };

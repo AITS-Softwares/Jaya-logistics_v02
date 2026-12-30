@@ -1,5 +1,6 @@
 "use client";
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import TiptapEditor from "@/components/TiptapEditor";
@@ -152,6 +153,7 @@ export default function EmailTemplatesAdmin() {
             <p className="text-sm text-gray-400 mt-0.5">{templates.length} total templates</p>
           </div>
           <div className="flex gap-2">
+            <MasterWorkbook masterKey="Email Templates" onImported={loadTemplates} />
             <button onClick={loadTemplates}
               className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-gray-200 text-gray-600 text-sm font-semibold hover:bg-gray-300 transition-all">
               <FaSync className={`text-xs ${loading ? "animate-spin" : ""}`} /> Refresh

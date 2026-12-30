@@ -1,5 +1,6 @@
 "use client";
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast, ToastContainer } from "react-toastify";
@@ -185,6 +186,7 @@ export default function AccountHeadPage() {
               {uploading ? "Uploading…" : <><FaFileUpload className="text-xs" /> Bulk Upload</>}
               <input type="file" hidden accept=".csv" onChange={handleBulk} />
             </label>
+            <MasterWorkbook masterKey="Account Head" legacyUpload />
             <button onClick={() => { resetForm(); setView("form"); }}
               className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
               <FaPlus className="text-xs" /> Add Account Head

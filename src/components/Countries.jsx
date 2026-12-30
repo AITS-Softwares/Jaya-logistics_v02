@@ -1,5 +1,6 @@
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from 'react';
 
 export default function CountryPage() {
@@ -92,7 +93,10 @@ export default function CountryPage() {
 
   return (
     <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold mb-4">Country Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Country Master</h1>
+        <MasterWorkbook masterKey="Countries" />
+      </div>
 
       {/* ✅ Show loading & error */}
       {loading && <p className="text-blue-500">Loading...</p>}

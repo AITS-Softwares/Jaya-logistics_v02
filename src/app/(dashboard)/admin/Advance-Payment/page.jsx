@@ -928,6 +928,7 @@ import { usePermission } from "../hooks/usePermission";
 import Link from "next/link";
 import PendingToCreateChip from "@/components/PendingToCreateChip";
 import PendingToCreateTable from "@/components/PendingToCreateTable";
+import RefreshPendingBankStatuses from "@/components/RefreshPendingBankStatuses";
 
 export default function AdvancePaymentList() {
   const router = useRouter();
@@ -1383,7 +1384,12 @@ export default function AdvancePaymentList() {
                   <th className="px-4 py-3 text-left text-xs font-extrabold text-slate-900 uppercase tracking-wider">Advance</th>
                   <th className="px-4 py-3 text-left text-xs font-extrabold text-slate-900 uppercase tracking-wider">Balance</th>
                   <th className="px-4 py-3 text-left text-xs font-extrabold text-slate-900 uppercase tracking-wider">Final</th>
-                  <th className="px-4 py-3 text-left text-xs font-extrabold text-slate-900 uppercase tracking-wider">Transaction ID</th>
+                  <th className="px-4 py-3 text-left text-xs font-extrabold text-slate-900 uppercase tracking-wider">
+                    <span className="inline-flex items-center gap-1">
+                      Transaction ID
+                      {canApprove(MODULE_NAME) && <RefreshPendingBankStatuses endpoint="/api/Advance-Payment" onComplete={fetchPayments} disabled={Boolean(queueLoading)} />}
+                    </span>
+                  </th>
                   <th className="px-4 py-3 text-left text-xs font-extrabold text-slate-900 uppercase tracking-wider">Queue</th>
                   <th className="px-4 py-3 text-center text-xs font-extrabold text-slate-900 uppercase tracking-wider">Actions</th>
                 </tr>

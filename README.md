@@ -1,5 +1,46 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
+## Update Windows UAT on IIS
+
+On the **development server**, open **VS Code as Administrator**, then open a PowerShell terminal.
+
+Run each line separately. **Stop if any command fails.**
+
+### 1. Prepare
+
+```powershell
+Set-Location "C:\Apps\Jaya-UAT"
+$env:Path = "C:\Apps\Runtimes\node-v22.23.1-win-x64;" + $env:Path
+git status --short
+```
+
+Review any unexpected local changes before continuing. Keep a backup of the working release.
+
+### 2. Stop and update
+
+```powershell
+Stop-Service JayaUAT
+git switch main
+git pull --ff-only backup main
+```
+
+### 3. Install and build
+
+```powershell
+npm.cmd ci --legacy-peer-deps
+npm.cmd run build
+```
+
+### 4. Only after a successful build, start
+
+```powershell
+icacls.exe "C:\Apps\Jaya-UAT\.next" /grant "*S-1-5-19:(OI)(CI)(M)"
+Start-Service JayaUAT
+Get-Service JayaUAT
+```
+
+Test **`http://10.0.0.10:8082`** through VPN. **Leave the `Jaya-UAT` IIS site running**; stop and start the Windows service for application updates. Users may see a temporary **502 Bad Gateway** response while the service is stopped.
+
 ## Getting Started
 
 First, run the development server:

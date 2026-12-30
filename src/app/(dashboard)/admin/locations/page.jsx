@@ -303,10 +303,12 @@
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import MasterWorkbook, { isJayaMasterWorkbook } from "@/components/MasterWorkbook";
+import { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 
 export default function LocationPage() {
+  const masterWorkbook = useRef(null);
   const [locations, setLocations] = useState([]);
   const [name, setName] = useState('');
   const [state, setState] = useState('');
@@ -404,6 +406,14 @@ export default function LocationPage() {
     try {
       const data = await file.arrayBuffer();
       const workbook = XLSX.read(data);
+      if (isJayaMasterWorkbook(workbook)) {
+        if (!masterWorkbook.current) {
+          setError('A JAYA Admin must import this master workbook.');
+          return;
+        }
+        await masterWorkbook.current.open(file);
+        return;
+      }
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
       const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
@@ -494,6 +504,7 @@ export default function LocationPage() {
 
   // Download Sample Excel Template
   const downloadSampleTemplate = () => {
+    if (masterWorkbook.current) return masterWorkbook.current.downloadTemplate();
     const sampleData = [
       ['Location Name', 'State'],
       ['Warehouse A', 'California'],
@@ -567,7 +578,7 @@ export default function LocationPage() {
       {/* Excel Upload Section */}
       <div className="mb-6 bg-blue-50 p-4 rounded-lg border border-blue-200">
         <h3 className="font-semibold mb-2">Bulk Upload from Excel/CSV</h3>
-        <div className="flex gap-4 items-center">
+        <div className="flex flex-wrap gap-4 items-center">
           <label className="cursor-pointer bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">
             {uploading ? 'Uploading...' : 'Upload Excel/CSV File'}
             <input
@@ -585,6 +596,7 @@ export default function LocationPage() {
           >
             Download Sample Template
           </button>
+          <MasterWorkbook masterKey="Locations" legacyUpload workbookRef={masterWorkbook} onImported={fetchLocations} />
           <span className="text-sm text-gray-600">
             Upload Excel or CSV file with location names in first column and states in second column
           </span>

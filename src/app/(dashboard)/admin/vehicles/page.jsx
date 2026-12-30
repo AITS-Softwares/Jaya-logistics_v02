@@ -937,6 +937,7 @@
 //}
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from 'react';
 
 // Vehicle Type Options
@@ -1571,7 +1572,10 @@ export default function VehiclePage() {
 
   return (
     <div className="container mx-auto p-4 max-w-7xl">
-      <h1 className="text-2xl font-bold mb-4 text-slate-800">Vehicle Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-800">Vehicle Master</h1>
+        <MasterWorkbook masterKey="Vehicles" />
+      </div>
 
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-4">

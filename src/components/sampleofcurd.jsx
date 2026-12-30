@@ -1,5 +1,6 @@
 "use client";
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import useDuplicateMasterName from '@/components/useDuplicateMasterName';
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
@@ -1021,6 +1022,7 @@ export default function CustomerManagement() {
               {uploading ? "Uploading…" : <><FaFileUpload /> Bulk</>}
               <input type="file" hidden accept=".csv" onChange={handleBulk} />
             </label>
+            <MasterWorkbook masterKey="Customers" legacyUpload onImported={fetchCustomers} />
             {canCreate && (
               <button onClick={syncAllToFrappe} disabled={syncingFrappe || customers.length === 0} className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-sm disabled:opacity-50">
                 <FaCloudUploadAlt /> {syncingFrappe ? "Syncing…" : "Sync all to Frappe"}

@@ -3201,6 +3201,7 @@
 
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import {rateMasterForView,rateMasterCustomerLabel} from '@/lib/rateMasterView.mjs';
 import {findNewRateOverlap,rateOverlapMessage} from '@/lib/rateSlabValidation.mjs';
 import MasterApprovalReview from '@/components/MasterApprovalReview';
@@ -4259,6 +4260,7 @@ export default function RateMasterManagePage() {
             </p>
           </div>
           <div className="flex gap-2">
+            <MasterWorkbook masterKey="Rate Master" onImported={fetchRateMasters} />
             <button
               type="button"
               onClick={handleBackToList}

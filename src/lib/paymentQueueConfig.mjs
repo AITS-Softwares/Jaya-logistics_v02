@@ -1,7 +1,18 @@
-// Temporary switch only: the existing ICICI submission implementation stays
-// intact. Set ICICI_CIB_SKIP_QUEUE_API=false to resume API-backed queues.
+export function getIciciEnvironment(env = process.env) {
+  const value = env.ICICI_CIB_ENVIRONMENT?.trim().toLowerCase();
+  return value === 'uat' || value === 'production' ? value : null;
+}
+
+// The legacy pause switch can still stop new submissions. Inquiry has its own switch.
 export function isIciciQueueApiSkipped(env = process.env) {
-  return env.ICICI_CIB_SKIP_QUEUE_API === 'true';
+  const environment = getIciciEnvironment(env);
+  return !environment || env.ICICI_CIB_SKIP_QUEUE_API === 'true' ||
+    env[`ICICI_CIB_${environment.toUpperCase()}_SUBMISSIONS_ENABLED`] !== 'true';
+}
+
+export function isIciciInquiryEnabled(env = process.env) {
+  const environment = getIciciEnvironment(env);
+  return Boolean(environment && env[`ICICI_CIB_${environment.toUpperCase()}_INQUIRY_ENABLED`] === 'true');
 }
 
 export function generateLocalPaymentQueue(kind, payment, user, now = new Date()) {

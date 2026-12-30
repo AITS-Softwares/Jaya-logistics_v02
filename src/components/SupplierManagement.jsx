@@ -1,5 +1,6 @@
 "use client";
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import MasterApprovalReview from '@/components/MasterApprovalReview';
 import useDuplicateMasterName from '@/components/useDuplicateMasterName';
 import React, { useState, useEffect } from "react";
@@ -1125,6 +1126,7 @@ export default function SupplierManagement() {
               {uploading ? "Uploading…" : <><FaFileUpload className="text-xs" /> Bulk Upload</>}
               <input type="file" hidden accept=".csv" onChange={handleBulk} />
             </label>
+            <MasterWorkbook masterKey="Suppliers" legacyUpload onImported={fetchSuppliers} />
             <button onClick={syncAllSuppliersToFrappe} disabled={syncingFrappe || suppliers.length === 0}
               className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 transition-all">
               {syncingFrappe ? "Syncing…" : <><FaCloudUploadAlt className="text-xs" /> Sync suppliers to ERPNext</>}
