@@ -1927,6 +1927,7 @@
 // src/app/(dashboard)/admin/layout.js
 "use client";
 import MasterPermissionNotice from '@/components/MasterPermissionNotice';
+import { MasterWorkbookAccess } from '@/components/MasterWorkbook';
 import { invalidSessionStatus, sessionOwner } from '@/lib/sessionRestore.mjs';
 import { AdminDeleteImpactHost } from "@/components/DeleteImpactModal";
 import ReapprovalWorkspace from "@/components/ReapprovalWorkspace";
@@ -3292,6 +3293,11 @@ export default function Layout({ children }) {
               isActive={isActive('/admin/reports')}
             />
           </Section>
+          {isAdminUser && (
+            <Section title="Settings" icon={<HiCog />} isOpen={openMenu === 'settings'} onToggle={() => toggleMenu('settings')}>
+              <Item href="/admin/settings/master-data-migration" icon={<HiDocumentText />} label="Master Data Migration" onClick={closeSidebar} isActive={isActive('/admin/settings/master-data-migration')} />
+            </Section>
+          )}
           <div className="p-4 mt-4 border-t border-gray-700">
             <LogoutButton />
           </div>
@@ -3406,7 +3412,7 @@ export default function Layout({ children }) {
 
         <main onClick={handleMainClick} className="flex-1 overflow-y-auto bg-[#f8fafc]">
           <ReapprovalWorkspace placement="content" />
-          {children}
+          <MasterWorkbookAccess.Provider value={isAdminUser}>{children}</MasterWorkbookAccess.Provider>
         </main>
         <MasterPermissionNotice />
         <AdminDeleteImpactHost />

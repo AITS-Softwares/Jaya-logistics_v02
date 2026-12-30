@@ -1,5 +1,6 @@
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from 'react';
 
 export default function SKUSizePage() {
@@ -218,7 +219,10 @@ export default function SKUSizePage() {
 
   return (
     <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold mb-2">SKU Size Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold mb-2">SKU Size Master</h1>
+        <MasterWorkbook masterKey="SKU Sizes" />
+      </div>
       <p className="text-gray-600 mb-4">Manage product sizes like 100 KGS, 50 LTR, 25 PCS, etc.</p>
 
       {error && <div className="text-red-500 mb-4 p-2 bg-red-50 rounded">{error}</div>}

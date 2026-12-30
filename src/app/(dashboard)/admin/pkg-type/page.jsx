@@ -1,5 +1,6 @@
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -158,7 +159,10 @@ export default function PkgTypePage() {
         </button>
       )}
       
-      <h1 className="text-2xl font-bold mb-4">PKG Type Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">PKG Type Master</h1>
+        <MasterWorkbook masterKey="Package Types" />
+      </div>
 
       {error && <div className="text-red-500 mb-4 bg-red-50 p-2 rounded">{error}</div>}
 

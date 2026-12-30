@@ -3,11 +3,10 @@ import dbConnect from "@/lib/db";
 import Downtime from "@/models/ppc/downtimeModel";
 import { getTokenFromHeader, verifyJWT } from "@/lib/auth";
 
-await dbConnect();
-
 /* ---------------- GET /api/downtime ---------------- */
 export async function GET() {
   try {
+    await dbConnect();
     const downtimes = await Downtime.find()
       .populate("machine operator")
       .sort({ createdAt: -1 });
@@ -24,6 +23,7 @@ export async function POST(req) {
     const decoded = verifyJWT(token);
     if (!decoded) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
 
+    await dbConnect();
     const body = await req.json();
     const downtime = await Downtime.create({ ...body, companyId: decoded.companyId });
     return NextResponse.json({ success: true, data: downtime });

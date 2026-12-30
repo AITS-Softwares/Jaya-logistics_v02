@@ -797,6 +797,7 @@ import { usePermission } from "../hooks/usePermission";
 import Link from "next/link";
 import PendingToCreateChip from "@/components/PendingToCreateChip";
 import PendingToCreateTable from "@/components/PendingToCreateTable";
+import RefreshPendingBankStatuses from "@/components/RefreshPendingBankStatuses";
 
 export default function BalancePaymentList() {
   const router = useRouter();
@@ -1214,7 +1215,12 @@ export default function BalancePaymentList() {
                   <th className="px-3 py-3 text-right text-xs font-extrabold text-slate-900">POD - Deductions</th>
                   <th className="px-3 py-3 text-right text-xs font-extrabold text-slate-900">Normal - Balance</th>
                   <th className="px-3 py-3 text-left text-xs font-extrabold text-slate-900">Due - Date</th>
-                  <th className="px-3 py-3 text-left text-xs font-extrabold text-slate-900">Transaction ID</th>
+                  <th className="px-3 py-3 text-left text-xs font-extrabold text-slate-900">
+                    <span className="inline-flex items-center gap-1">
+                      Transaction ID
+                      {canApprove(MODULE_NAME) && <RefreshPendingBankStatuses endpoint="/api/balance-payment" onComplete={fetchPayments} disabled={Boolean(queueLoading)} />}
+                    </span>
+                  </th>
                   <th className="px-3 py-3 text-left text-xs font-extrabold text-slate-900">Payment - Date</th>
                   <th className="px-3 py-3 text-center text-xs font-extrabold text-slate-900">Payment</th>
                   <th className="px-3 py-3 text-center text-xs font-extrabold text-slate-900">Queue</th>

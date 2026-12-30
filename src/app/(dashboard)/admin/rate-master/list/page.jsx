@@ -224,6 +224,7 @@
 // }
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import {rateMasterCustomerLabel} from '@/lib/rateMasterView.mjs';
 import MasterApprovalReview from '@/components/MasterApprovalReview';
 import { useState, useEffect } from 'react';
@@ -364,12 +365,15 @@ export default function RateMasterListPage() {
             <h1 className="text-2xl font-bold">Rate Masters List</h1>
             <p className="text-gray-600">All created rate masters</p>
           </div>
-          <button
-            onClick={() => router.push('/admin/rate-master/create')}
-            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
-          >
-            + Create New Rate Master
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <MasterWorkbook masterKey="Rate Master" onImported={fetchRateMasters} />
+            <button
+              onClick={() => router.push('/admin/rate-master/create')}
+              className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
+            >
+              + Create New Rate Master
+            </button>
+          </div>
         </div>
       </div>
 

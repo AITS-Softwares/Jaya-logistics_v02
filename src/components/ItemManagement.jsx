@@ -893,8 +893,9 @@
 
 "use client";
 
+import MasterWorkbook, { isJayaMasterWorkbook } from "@/components/MasterWorkbook";
 import useDuplicateMasterName from '@/components/useDuplicateMasterName';
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
@@ -959,6 +960,7 @@ const VALIDATORS = {
 };
 
 export default function ItemManagement() {
+  const masterWorkbook = useRef(null);
   const [view,      setView]      = useState("list");
   const [items,     setItems]     = useState([]);
   const [searchTerm,setSearchTerm]= useState("");
@@ -1224,6 +1226,11 @@ export default function ItemManagement() {
       let jsonData;
       if (/\.xlsx?$/i.test(file.name)) {
         const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
+        if (isJayaMasterWorkbook(workbook)) {
+          if (!masterWorkbook.current) throw new Error("A JAYA Admin must import this master workbook.");
+          await masterWorkbook.current.open(file);
+          return;
+        }
         const itemsSheet = workbook.Sheets.Items || workbook.Sheets[workbook.SheetNames[0]];
         const range = XLSX.utils.decode_range(itemsSheet["!ref"] || "A1");
         // Dropdown options are stored in hidden columns on this same sheet.
@@ -1814,6 +1821,7 @@ export default function ItemManagement() {
               {uploading ? "Uploading…" : <><FaFileUpload className="text-xs" /> Bulk Upload</>}
               <input type="file" hidden accept=".csv,.xlsx" onChange={handleBulk} />
             </label>
+            <MasterWorkbook masterKey="Items" legacyUpload workbookRef={masterWorkbook} onImported={fetchItems} />
             <button onClick={syncAllItemsToFrappe} disabled={syncingFrappe || items.length === 0}
               className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 transition-all">
               {syncingFrappe

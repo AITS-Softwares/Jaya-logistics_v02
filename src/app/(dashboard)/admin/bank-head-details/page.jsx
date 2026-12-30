@@ -1,5 +1,6 @@
 "use client";
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from "react";
 import axios from "axios";
 import {
@@ -135,11 +136,14 @@ export default function BankHeadPage() {
             <h1 className="text-2xl font-extrabold tracking-tight text-gray-900">General Ledgler</h1>
             <p className="text-sm text-gray-400 mt-0.5">{bankHeads.length} total General Ledgler</p>
           </div>
-          <button
-            onClick={() => { reset(); setView("form"); }}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
-            <FaPlus className="text-xs" /> Add General Ledgler
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <MasterWorkbook masterKey="General Ledger" />
+            <button
+              onClick={() => { reset(); setView("form"); }}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
+              <FaPlus className="text-xs" /> Add General Ledgler
+            </button>
+          </div>
         </div>
 
         {/* Stat cards */}

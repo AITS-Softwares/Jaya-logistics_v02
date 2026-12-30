@@ -1,9 +1,133 @@
 // src/app/(dashboard)/admin/subcompanies/page.js
 'use client';
 
-import { useState, useEffect } from 'react';
+import MasterWorkbook from "@/components/MasterWorkbook";
+import { useState, useEffect, useRef } from 'react';
+import { usePermission } from '../hooks/usePermission';
+
+const companySyncUrl = '/api/erpnext/companies/sync';
+
+function ErpNextCompanyPicker({ subCompany, onClose, onSaved, onBillingDetails }) {
+  const dialogRef = useRef(null);
+  const [directory, setDirectory] = useState(null);
+  const [selection, setSelection] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const selected = directory?.registrations[selection];
+  const canSave = Boolean(selected && selected.gstin === directory.localGstin);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    async function loadRegistrations() {
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${companySyncUrl}?subCompanyId=${encodeURIComponent(subCompany._id)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Could not load ERPNext registrations.');
+        if (controller.signal.aborted) return;
+        setDirectory(data);
+        const current = data.registrations.findIndex(row =>
+          row.companyId === data.mapping?.companyId && row.gstin === data.mapping?.gstin);
+        if (current >= 0) setSelection(String(current));
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message || 'Could not load ERPNext registrations.');
+      }
+    }
+    loadRegistrations();
+    return () => {
+      controller.abort();
+      dialog.close();
+    };
+  }, [subCompany._id]);
+
+  async function save(event) {
+    event.preventDefault();
+    if (!canSave || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(companySyncUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          subCompanyId: subCompany._id,
+          erpNextCompanyId: selected.companyId,
+          gstin: selected.gstin,
+          updatedAt: directory.updatedAt,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) throw new Error(result.message || 'Could not save the ERPNext mapping.');
+      onSaved(result.mapping);
+    } catch (err) {
+      setError(err.message || 'Could not save the ERPNext mapping.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="erpnext-picker-title"
+      className="w-[calc(100%-2rem)] max-w-xl rounded-lg border border-gray-200 p-0 shadow-lg backdrop:bg-black/40"
+      onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}
+    >
+      <form onSubmit={save} className="space-y-4 p-5">
+        <div>
+          <h2 id="erpnext-picker-title" className="text-lg font-bold">Sync ERPNext Company</h2>
+          <p className="mt-1 text-sm text-slate-600">Select the ERPNext GST registration for this operating company.</p>
+        </div>
+        <dl className="grid gap-2 rounded border bg-slate-50 p-3 text-sm sm:grid-cols-2">
+          <div><dt className="text-slate-600">Sub-company</dt><dd className="font-semibold">{subCompany.name} ({subCompany.code})</dd></div>
+          <div><dt className="text-slate-600">Billing GSTIN</dt><dd className="font-mono">{(directory?.localGstin ?? subCompany.legalProfile?.gstNumber) || 'Missing'}</dd></div>
+        </dl>
+        {!directory && !error && <p role="status" className="text-sm text-slate-600">Fetching registrations from ERPNext GST Settings…</p>}
+        {directory && <>
+          <label className="block text-sm font-semibold">
+            ERPNext company and GSTIN
+            <select
+              className="mt-1 w-full rounded border bg-white px-3 py-2 text-sm font-normal disabled:bg-slate-50"
+              value={selection}
+              disabled={saving || !directory.registrations.length}
+              onChange={event => { setSelection(event.target.value); setError(''); }}
+            >
+              <option value="">Select a registration</option>
+              {directory.registrations.map((row, index) => (
+                <option key={`${row.companyId}:${row.gstin}`} value={index}>
+                  {row.companyName}{row.companyId !== row.companyName ? ` (${row.companyId})` : ''} · {row.gstin}{row.gstin === directory.localGstin ? ' · GSTIN matches' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!directory.registrations.length && <p className="text-sm text-amber-800">No e-way bill registrations are available in ERPNext GST Settings.</p>}
+          {!directory.hasValidLocalGstin && <p className="text-sm text-amber-800">
+            <button type="button" disabled={saving} onClick={onBillingDetails} className="font-semibold underline">Open Billing details</button> and save a valid GSTIN first.
+          </p>}
+          {directory.localGstin && selected && !canSave && <p className="text-sm text-amber-800">This GSTIN differs from the one in Billing details. Select the matching registration.</p>}
+        </>}
+        {error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        <p className="text-xs text-slate-600">This saves the admin mapping. LR generation continues to use its current configuration.</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" disabled={saving} onClick={onClose} className="rounded border px-3 py-2 text-sm">Cancel</button>
+          <button type="submit" disabled={!canSave || saving} className="rounded bg-emerald-600 px-3 py-2 text-sm text-white hover:bg-emerald-700 disabled:opacity-50">
+            {saving ? 'Verifying…' : 'Verify & Save'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
 
 export default function SubCompanyPage() {
+  const { isAdmin } = usePermission();
   const [subCompanies, setSubCompanies] = useState([]);
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
@@ -13,7 +137,7 @@ export default function SubCompanyPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [editingProfileId, setEditingProfileId] = useState('');
   const [legalProfile, setLegalProfile] = useState({ legalName: '', gstNumber: '', pan: '', address: '', country: '', state: '', pinCode: '', phone: '', email: '', currency: '', bankName: '', bankAccountName: '', bankAccountNumber: '', bankIfsc: '' });
-  const [syncingErpNextId, setSyncingErpNextId] = useState('');
+  const [mappingCompany, setMappingCompany] = useState(null);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -27,7 +151,7 @@ export default function SubCompanyPage() {
     setError(null);
     try {
       const token = localStorage.getItem('token');
-      const url = `/api/subcompanies?page=${page}&limit=10${search ? `&search=${search}` : ''}`;
+      const url = `/api/subcompanies?page=${page}&limit=10&includeEwaybillMapping=1${search ? `&search=${search}` : ''}`;
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -152,31 +276,6 @@ export default function SubCompanyPage() {
     });
   };
 
-  const syncErpNextCompany = async (subCompany) => {
-    setSyncingErpNextId(subCompany._id);
-    setError(null);
-    setSuccessMessage('');
-    try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('/api/erpnext/companies/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ subCompanyId: subCompany._id }),
-      });
-      const result = await res.json();
-      if (!res.ok || !result.success) {
-        const missing = Array.isArray(result.missingFields) && result.missingFields.length ? ` Missing: ${result.missingFields.join(', ')}.` : '';
-        throw new Error(`${result.message || 'ERPNext Company sync failed.'}${missing}`);
-      }
-      setSuccessMessage(result.created ? `ERPNext Company ${result.erpNextCompany.name} created and mapped.` : `ERPNext Company ${result.erpNextCompany.name} is already mapped.`);
-      fetchSubCompanies(pagination.page, searchTerm);
-    } catch (syncError) {
-      setError(syncError.message || 'ERPNext Company sync failed.');
-    } finally {
-      setSyncingErpNextId('');
-    }
-  };
-
   const saveBillingDetails = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -217,7 +316,24 @@ export default function SubCompanyPage() {
 
   return (
     <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold mb-4">Sub-Company Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Sub-Company Master</h1>
+        <MasterWorkbook masterKey="Sub Companies" />
+      </div>
+      {isAdmin && mappingCompany && <ErpNextCompanyPicker
+        subCompany={mappingCompany}
+        onClose={() => setMappingCompany(null)}
+        onSaved={mapping => {
+          setSubCompanies(rows => rows.map(row => row._id === mappingCompany._id
+            ? { ...row, ewaybillErpNextMapping: mapping } : row));
+          setMappingCompany(null);
+          setSuccessMessage(`ERPNext e-way bill mapping saved for ${mappingCompany.name}.`);
+        }}
+        onBillingDetails={() => {
+          editBillingDetails(mappingCompany);
+          setMappingCompany(null);
+        }}
+      />}
 
       {/* Success Message */}
       {successMessage && (
@@ -299,10 +415,15 @@ export default function SubCompanyPage() {
                         <div className="font-medium text-gray-900">{subCompany.name}</div>
                         <div className="text-sm">Code: <span className="font-mono font-bold text-blue-600">{subCompany.code}</span></div>
                         {subCompany.isOperatingCompany && <div className="mt-1 text-xs text-slate-500">ERPNext company: <span className="font-medium text-slate-700">{subCompany.erpNextMapping?.companyName || subCompany.name}</span> · {subCompany.erpNextMapping?.status === 'ready_for_erpnext_setup' ? 'Ready for ERPNext setup' : 'Legal details pending'}</div>}
+                        {isAdmin && subCompany.isOperatingCompany && subCompany.ewaybillErpNextMapping && <div className="mt-1 text-xs text-slate-600">
+                          E-way bill mapping: <span className="font-medium">{subCompany.ewaybillErpNextMapping.companyName}</span>
+                          {' · '}{subCompany.ewaybillErpNextMapping.gstin}
+                          {' · '}{subCompany.legalProfile?.gstNumber?.trim().toUpperCase() === subCompany.ewaybillErpNextMapping.gstin ? 'Verified when saved' : 'GSTIN changed. Verify again.'}
+                        </div>}
                         <div className="text-xs text-gray-400">Created: {new Date(subCompany.createdAt).toLocaleString()}</div>
                       </div>
                       <div className="flex gap-2">
-                        {subCompany.isOperatingCompany && <button type="button" onClick={() => syncErpNextCompany(subCompany)} className="rounded bg-emerald-600 px-3 py-1 text-sm text-white hover:bg-emerald-700 disabled:opacity-50" disabled={syncingErpNextId === subCompany._id}>{syncingErpNextId === subCompany._id ? 'Syncing…' : 'Sync ERPNext Company'}</button>}
+                        {isAdmin && subCompany.isOperatingCompany && subCompany.isActive && <button type="button" onClick={() => { setSuccessMessage(''); setMappingCompany(subCompany); }} className="rounded bg-emerald-600 px-3 py-1 text-sm text-white hover:bg-emerald-700">Sync ERPNext Company</button>}
                         <button type="button" onClick={() => editBillingDetails(subCompany)} className="rounded bg-indigo-600 px-3 py-1 text-sm text-white hover:bg-indigo-700">Billing details</button>
                         <button onClick={() => deleteSubCompany(subCompany._id)} className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600 disabled:opacity-50 text-sm" disabled={deletingId === subCompany._id}>
                           {deletingId === subCompany._id ? 'Deleting...' : 'Delete'}

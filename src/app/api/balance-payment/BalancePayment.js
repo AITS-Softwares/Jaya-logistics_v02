@@ -237,6 +237,7 @@ const balancePaymentSchema = new mongoose.Schema({
   bankVendorCode: { type: String, default: '' },
   bankIntegration: {
     provider: { type: String, default: '' },
+    environment: { type: String, enum: ['uat', 'production'] },
     uniqueId: { type: String, default: '' },
     transactionType: { type: String, default: '' },
     bankStatus: { type: String, default: '' },

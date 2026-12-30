@@ -353,6 +353,7 @@
 //     </div>
 //   );
 // }
+import MasterWorkbook from "@/components/MasterWorkbook";
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import {
@@ -541,11 +542,14 @@ export default function ItemGroupPage() {
             <h1 className="text-2xl font-extrabold tracking-tight text-gray-900">Item Groups</h1>
             <p className="text-sm text-gray-400 mt-0.5">{itemGroups.length} total item groups</p>
           </div>
-          <button
-            onClick={() => { reset(); setView("form"); }}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
-            <FaPlus className="text-xs" /> Create Item Group
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <MasterWorkbook masterKey="Item Groups" />
+            <button
+              onClick={() => { reset(); setView("form"); }}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-200">
+              <FaPlus className="text-xs" /> Create Item Group
+            </button>
+          </div>
         </div>
 
         {/* Stat cards */}

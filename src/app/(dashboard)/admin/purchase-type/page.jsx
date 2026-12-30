@@ -1,5 +1,6 @@
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useEffect, useState } from 'react';
 
 export default function PurchaseTypePage() {
@@ -104,9 +105,12 @@ export default function PurchaseTypePage() {
   return (
     <div className="container mx-auto p-4">
       <div className="bg-white shadow-md rounded-lg p-6 border">
-        <h1 className="text-2xl font-bold mb-6 text-gray-800">
-          Purchase Type Master
-        </h1>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-gray-800">
+            Purchase Type Master
+          </h1>
+          <MasterWorkbook masterKey="Purchase Types" />
+        </div>
 
         {error && (
           <div className="bg-red-100 text-red-600 px-4 py-2 rounded mb-4">

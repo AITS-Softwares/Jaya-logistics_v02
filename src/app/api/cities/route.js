@@ -5,12 +5,11 @@ import City from './schema';
 import State from '../states/schema';
 import connectDb from '../../../lib/db';
 
-connectDb();
-
 export async function GET(req) {
   const { country, state } = req.query;
 
   try {
+    await connectDb();
     let query = {};
 
     if (state) {
@@ -41,6 +40,7 @@ export async function POST(req) {
   }
 
   try {
+    await connectDb();
     const newCity = new City({ name, code, state });
     await newCity.save();
 

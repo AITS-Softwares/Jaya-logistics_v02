@@ -1,4 +1,5 @@
 "use client";
+import MasterWorkbook from "@/components/MasterWorkbook";
 import React, { useState, useEffect } from "react";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -37,7 +38,10 @@ const BankHeadView = () => {
   return (
     <div className="max-w-4xl mx-auto bg-white shadow-lg rounded-lg p-6">
       <ToastContainer />
-      <h2 className="text-2xl font-semibold mb-4">Bank Head Details</h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-2xl font-semibold">Bank Head Details</h2>
+        <MasterWorkbook masterKey="General Ledger" />
+      </div>
       {bankHeads.length === 0 ? (
         <p className="text-gray-500">No bank head details available.</p>
       ) : (

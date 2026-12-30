@@ -3,17 +3,27 @@ import { MongoClient } from 'mongodb';
 import { configureWebPush, deliverNextNotification } from '../src/lib/pushDelivery.mjs';
 import { queueBillingReminders } from '../src/lib/billingReminders.mjs';
 import { scanTripOperationalAlerts } from '../src/lib/driverOperationalAlerts.mjs';
+import { applicationEncryptionSettings, initializeApplicationEncryption } from '../src/lib/encryption/applicationRuntime.mjs';
+import { applicationPolicyResolver } from '../src/lib/encryption/applicationPolicies.mjs';
+import { isEncryptionTestConnection } from '../src/lib/encryption/developmentClient.mjs';
 
 nextEnv.loadEnvConfig(process.cwd(), false);
-const pushEnabled = Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT);
+const encryptionSettings = applicationEncryptionSettings();
+const pushEnabled = !isEncryptionTestConnection() && Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT);
 if (pushEnabled) configureWebPush();
-if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
-const client = new MongoClient(process.env.MONGODB_URI);
+const workerUri = process.env.MONGODB_URI;
+if (!workerUri) throw new Error('MONGODB_URI is required.');
+const client = new MongoClient(workerUri);
+let encryptionRuntime;
 let stopped = false;
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopped = true; });
 try {
   await client.connect();
-  const db = client.db();
+  const nativeDb = client.db();
+  if (encryptionSettings) encryptionRuntime = await initializeApplicationEncryption({
+    settings: encryptionSettings, client, database: nativeDb, resolvePolicy: applicationPolicyResolver(),
+  });
+  const db = encryptionRuntime?.database || nativeDb;
   await db.collection('notifications').createIndex({ pushState: 1, pushNextAttemptAt: 1 });
   await db.collection('notifications').createIndex({ reminderKey: 1 }, { unique: true, partialFilterExpression: { reminderKey: { $type: 'string' } } });
   await db.collection('pushsubscriptions').createIndex({ endpointHash: 1 }, { unique: true });
@@ -50,4 +60,6 @@ try {
     if (process.argv.includes('--once')) break;
     if (!worked) await new Promise(resolve => setTimeout(resolve, 5000));
   } while (!stopped);
-} finally { await client.close(); }
+} finally {
+  try { await client.close(); } finally { encryptionRuntime?.dispose(); }
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import MasterWorkbook from "@/components/MasterWorkbook";
 import { useState, useEffect } from 'react';
 
 export default function UOMPage() {
@@ -153,7 +154,10 @@ export default function UOMPage() {
 
   return (
     <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold mb-4">Unit of Measurement (UOM) Master</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Unit of Measurement (UOM) Master</h1>
+        <MasterWorkbook masterKey="UOM" />
+      </div>
 
       {error && <div className="text-red-500 mb-4">{error}</div>}
 

@@ -2,9 +2,14 @@ import { recordPaymentSettlement } from '../src/lib/paymentConfirmationRules.mjs
 import { unwrapBranchHandlers } from './route-business-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { isIciciQueueApiSkipped, generateLocalPaymentQueue } from '../src/lib/paymentQueueConfig.mjs';
+import { getIciciEnvironment, isIciciInquiryEnabled, isIciciQueueApiSkipped, generateLocalPaymentQueue } from '../src/lib/paymentQueueConfig.mjs';
+import { iciciPaymentEnvironment, refreshPendingIciciBatch } from '../src/lib/iciciPendingStatus.mjs';
+import { inquireCibPayment as realInquiry, submitCibPayment as realSubmission } from '../src/lib/iciciCib.js';
 
 const previousSkip = process.env.ICICI_CIB_SKIP_QUEUE_API;
+process.env.ICICI_CIB_ENVIRONMENT = 'uat';
+process.env.ICICI_CIB_UAT_SUBMISSIONS_ENABLED = 'true';
+process.env.ICICI_CIB_UAT_INQUIRY_ENABLED = 'true';
 process.env.ICICI_CIB_SKIP_QUEUE_API = 'false';
 let payment;
 let bankCalls = 0;
@@ -20,7 +25,8 @@ const deps = {
   ADVANCE_STATUSES: ['Pending', 'Approved', 'Rejected', 'Paid', 'Completed'],
   BALANCE_STATUSES: ['Pending', 'Approved', 'Queued', 'Rejected', 'Paid', 'Completed'],
   stableIciciUniqueId: () => 'REFERENCE',
-  isIciciQueueApiSkipped, generateLocalPaymentQueue,
+  getIciciEnvironment, iciciPaymentEnvironment, isIciciInquiryEnabled, isIciciQueueApiSkipped, generateLocalPaymentQueue,
+  refreshPendingIciciBatch,
   syncPodAdvanceForPurchase: async () => {},
   submitCibPayment: async () => { bankCalls++; throw new Error('ICICI CIB sandbox configuration is incomplete'); },
 };
@@ -112,11 +118,14 @@ try {
 // Bank outcomes must refresh advances on existing PODs, just like manual status updates.
 let bankOutcome='SUCCESS',podSyncs=0,savedBeforeSync=false;
 Object.assign(deps,{
-  inquireCibPayment:async()=>({status:bankOutcome,message:'Bank result',utr:'TEST-UTR'}),
+  inquireCibPayment:async()=>{bankCalls++;return {status:bankOutcome,message:'Bank result',utr:'TEST-UTR'};},
   normalizeCibStatus:status=>status,
   syncPodAdvanceForPurchase:async(_user,purchaseNo)=>{assert.equal(purchaseNo,'PUR-0013');assert(savedBeforeSync);podSyncs++;},
 });
 const bankPatch=load('src/app/api/Advance-Payment/route.js');
+// Pausing new submissions must leave independently enabled inquiries available.
+process.env.ICICI_CIB_UAT_SUBMISSIONS_ENABLED = 'false';
+process.env.ICICI_CIB_SKIP_QUEUE_API = 'true';
 for(const outcome of ['SUCCESS','PENDING FOR PROCESSING','REVERSED']){
   seed('Pending');payment.purchaseNo='PUR-0013';payment.bankIntegration={provider:'ICICI_CIB',uniqueId:'TEST-9',transactionType:'NEF'};
   savedBeforeSync=false;payment.save=async()=>{savedBeforeSync=true;};bankOutcome=outcome;
@@ -124,6 +133,89 @@ for(const outcome of ['SUCCESS','PENDING FOR PROCESSING','REVERSED']){
   assert.equal(payment.paymentDetails.paymentStatus,outcome==='SUCCESS'?'Completed':outcome==='REVERSED'?'Rejected':'Pending');
 }
 assert.equal(podSyncs,3);
+seed('Pending');payment.bankIntegration={provider:'ICICI_CIB',environment:'production',uniqueId:'OTHER-STAGE'};
+const beforeWrongEnvironment = bankCalls;
+assert.equal((await bankPatch(request('check-status'))).httpStatus,409);
+assert.equal(bankCalls,beforeWrongEnvironment);
 seed('Approved');payment.bankIntegration={provider:'ERP_QUEUE'};
 assert.equal((await bankPatch(request('check-status'))).httpStatus,409);assert.equal(podSyncs,3,'A local queue cannot become paid through bank inquiry');
 console.log('PASS: actual bank inquiry saves success/pending/reversal before syncing existing POD advances; generated local queues remain unpaid. Mocked bank responses; no bank or database calls.');
+
+assert.equal(isIciciQueueApiSkipped({ ICICI_CIB_ENABLED: 'true' }), true, 'Legacy settings must never enable submission');
+const switches = {
+  ICICI_CIB_ENVIRONMENT: 'uat',
+  ICICI_CIB_UAT_SUBMISSIONS_ENABLED: 'true',
+  ICICI_CIB_PRODUCTION_SUBMISSIONS_ENABLED: 'false',
+  ICICI_CIB_UAT_INQUIRY_ENABLED: 'true',
+};
+assert.equal(isIciciQueueApiSkipped(switches), false);
+assert.equal(isIciciInquiryEnabled(switches), true);
+assert.equal(isIciciQueueApiSkipped({ ...switches, ICICI_CIB_ENVIRONMENT: 'production' }), true);
+assert.equal(isIciciInquiryEnabled({ ...switches, ICICI_CIB_ENVIRONMENT: 'production' }), false);
+await assert.rejects(realSubmission({ kind: 'advance', payment: {}, uniqueId: 'NOT-SENT' }), /submission is not enabled/);
+process.env.ICICI_CIB_ENVIRONMENT = 'production';
+delete process.env.ICICI_CIB_PRODUCTION_INQUIRY_ENABLED;
+await assert.rejects(realInquiry({ uniqueId: 'NOT-CHECKED' }), /inquiry is not enabled/);
+process.env.ICICI_CIB_PRODUCTION_INQUIRY_ENABLED = 'true';
+for (const name of ['AGGRID', 'CORPID', 'USERID', 'URN', 'SERVICE_NAME', 'BANK_CERTIFICATE_PEM', 'CLIENT_PRIVATE_KEY_PEM']) {
+  process.env[`ICICI_CIB_PRODUCTION_${name}`] = 'TEST-ONLY';
+}
+process.env.ICICI_CIB_PRODUCTION_TXNTYPE = 'RGS';
+process.env.ICICI_CIB_PRODUCTION_ALLOWED_HOSTS = 'apibankingonesandbox.icicibank.com';
+process.env.ICICI_CIB_PRODUCTION_INQUIRY_URL = 'https://apibankingonesandbox.icicibank.com/example';
+await assert.rejects(realInquiry({ uniqueId: 'NOT-CHECKED' }), /must use an approved production bank host/);
+process.env.ICICI_CIB_ENVIRONMENT = 'uat';
+console.log('PASS: UAT and production switches are independent, disabled by default, and enforced by the adapter.');
+
+// Exercise cursor paging and partial failure through each real PATCH handler.
+const records = [1, 2, 3].map(index => {
+  seed('Pending');
+  return {
+    ...payment, _id: String(index), purchaseNo: 'PUR-0013',
+    bankIntegration: { provider: 'ICICI_CIB', uniqueId: `BATCH-${index}`, transactionType: 'NEF' },
+    async save() { savedBeforeSync = true; },
+  };
+});
+const checkIds = [];
+deps.inquireCibPayment = async ({ uniqueId }) => {
+  checkIds.push(uniqueId);
+  if (uniqueId === 'BATCH-2') throw new Error('Mock inquiry timeout');
+  return { status: uniqueId === 'BATCH-1' ? 'SUCCESS' : 'PENDING FOR PROCESSING' };
+};
+for (const [path, modelName, statusField] of [
+  ['src/app/api/Advance-Payment/route.js', 'AdvancePayment', 'paymentDetails.paymentStatus'],
+  ['src/app/api/balance-payment/route.js', 'BalancePayment', 'paymentStatus'],
+]) {
+  deps.companyScopeFilter = (user, filter) => ({ companyId: user.companyId, ...filter });
+  deps[modelName].find = query => {
+    assert.equal(query.companyId, 'company');
+    assert.equal(query['bankIntegration.provider'], 'ICICI_CIB');
+    assert.equal(query['bankIntegration.uniqueId'].$ne, '');
+    assert.deepEqual(query['bankIntegration.environment'].$in, ['uat', '', null]);
+    assert(query['bankIntegration.bankStatus'].$nin.includes('SUCCESS'));
+    assert(query[statusField].$nin.includes('Paid'));
+    return { sort: () => ({ limit: async limit => records
+      .filter(record => record._id > (query._id?.$gt || '')).slice(0, limit) }) };
+  };
+  const patch = load(path);
+  const batchRequest = cursor => request('check-pending-status' + (cursor ? '&cursor=' + cursor : ''));
+  const startCalls = checkIds.length;
+  authorized = false;
+  assert.equal((await patch(batchRequest())).httpStatus, 403);
+  authorized = true;
+  const first = await patch(batchRequest());
+  assert.equal(first.httpStatus, 200);
+  assert.deepEqual(first.data, {
+    counts: { checked: 1, completed: 1, pending: 0, resolved: 0, failed: 1 }, nextCursor: '2',
+  });
+  const last = await patch(batchRequest(first.data.nextCursor));
+  assert.deepEqual(last.data, {
+    counts: { checked: 1, completed: 0, pending: 1, resolved: 0, failed: 0 }, nextCursor: null,
+  });
+  assert.deepEqual(checkIds.slice(startCalls), ['BATCH-1', 'BATCH-2', 'BATCH-3']);
+  process.env.ICICI_CIB_UAT_INQUIRY_ENABLED = 'false';
+  assert.equal((await patch(batchRequest())).httpStatus, 409);
+  assert.equal(checkIds.length, startCalls + 3);
+  process.env.ICICI_CIB_UAT_INQUIRY_ENABLED = 'true';
+}
+console.log('PASS: both batch actions enforce approval access, scope pending inquiries, page beyond visible rows and continue after a failed check.');

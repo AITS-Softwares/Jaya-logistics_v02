@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import nodemailer from "nodemailer";
+import { isEncryptionTestConnection } from './encryption/developmentClient.mjs';
 
 function decryptAppPassword(value) {
   if (!value) throw new Error("The active Email Master account has no app password.");
@@ -60,6 +61,7 @@ function createTransporter(emailMaster) {
 }
 
 export function getEmailMasterIssue(emailMaster) {
+  if (isEncryptionTestConnection()) return 'Email delivery is disabled in isolated encryption development mode.';
   if (!emailMaster || emailMaster.status !== "Active") return "No active Email Master account is configured for this company.";
   if (!String(emailMaster.email || "").trim()) return "The active Email Master account has no sender email.";
   const service = String(emailMaster.service || "gmail").toLowerCase();

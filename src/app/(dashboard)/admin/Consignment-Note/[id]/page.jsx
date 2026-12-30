@@ -2745,6 +2745,7 @@ export default function EditConsignmentNote() {
   const [isReadOnly, setIsReadOnly] = useState(false);
   const [isDraft, setIsDraft] = useState(false);
   const [previewNote, setPreviewNote] = useState(null);
+  const [savedRevision, setSavedRevision] = useState(0);
 
   /** =========================
    * ORDER SEARCH STATE
@@ -3841,6 +3842,7 @@ export default function EditConsignmentNote() {
       const subCompanyMsg = header.subCompanyName ? `\n🏢 Sub-Company: ${header.subCompanyName}` : '';
       if (isDraftSave) {
         setIsDraft(true);
+        setSavedRevision(revision => revision + 1);
         alert(`✅ Consignment Note draft saved!\nLR No: ${header.lrNo}${subCompanyMsg}`);
       } else {
         setIsDraft(false);
@@ -4742,7 +4744,7 @@ export default function EditConsignmentNote() {
                 <label className="text-xs font-bold text-slate-600">Expiry Date</label>
                 <input
                   type="date"
-                  value={ewaybill.expiryDate}
+                  value={String(ewaybill.expiryDate || "").slice(0, 10)}
                   readOnly={!ewaybill.status}
                   onChange={(e) => setEwaybill({ ...ewaybill, expiryDate: e.target.value })}
                   className={`mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200 ${!ewaybill.status ? "bg-slate-100 text-slate-400" : "bg-white"}`}
@@ -4769,10 +4771,12 @@ export default function EditConsignmentNote() {
                 </div>
               )}
             </div>
-          <EwaybillMissingFields invoice={invoice} onChange={setInvoice} consignor={consignor} consignee={consignee} header={header} status={ewaybill.status} readOnly={isReadOnly || ewbScan === "scanning"} />
-          <EwaybillDocuments formStatus={ewaybill.status} formNumber={ewaybill.ewaybillNo} noteId={noteId} readOnly={isReadOnly || ewbScan === "scanning"} onUpdated={details => setEwaybill(previous => ({ ...previous, ...details }))}>
+          <details className="mt-4 rounded-xl border border-slate-200 p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-700">Transport, goods &amp; tax details</summary>
+            <EwaybillMissingFields invoice={invoice} onChange={setInvoice} consignor={consignor} consignee={consignee} header={header} status={ewaybill.status} readOnly={isReadOnly || ewbScan === "scanning"} />
             <InvoiceProductsAndTotals invoice={invoice} onChange={setInvoice} consignor={consignor} consignee={consignee} header={header} status={ewaybill.status} readOnly={isReadOnly || ewbScan === "scanning"} />
-          </EwaybillDocuments>
+          </details>
+          <EwaybillDocuments key={`${noteId}:${savedRevision}`} formStatus={ewaybill.status} formNumber={ewaybill.ewaybillNo} noteId={noteId} readOnly={isReadOnly || saving || ewbScan === "scanning"} onUpdated={details => setEwaybill(previous => ({ ...previous, ...details }))} />
           </Card>
         </div>
 

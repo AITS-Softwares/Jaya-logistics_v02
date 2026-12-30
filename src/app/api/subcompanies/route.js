@@ -81,6 +81,8 @@ export async function GET(req) {
     const url = new URL(req.url);
     const search = url.searchParams.get('search');
     const operatingOnly = url.searchParams.get('operatingOnly') === 'true';
+    const includeEwaybillMapping = url.searchParams.get('includeEwaybillMapping') === '1' &&
+      (user.type === 'company' || user.roles?.includes('Admin'));
     const page = parseInt(url.searchParams.get('page') || '1');
     const limit = parseInt(url.searchParams.get('limit') || '10');
     const skip = (page - 1) * limit;
@@ -97,8 +99,10 @@ export async function GET(req) {
     }
 
     // Fetch sub-companies with pagination
+    const listQuery = SubCompany.find(filter);
+    if (includeEwaybillMapping) listQuery.select('+ewaybillErpNextMapping');
     const [subCompanies, total] = await Promise.all([
-      SubCompany.find(filter)
+      listQuery
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
