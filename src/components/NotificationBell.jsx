@@ -25,6 +25,7 @@ export default function NotificationBell() {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const requestVersion = useRef(0);
+  const refreshInFlight = useRef(null);
   const tabRefs = useRef([]);
   const [notifications, setNotifications] = useState([]);
   const [activityView, setActivityView] = useState('overview');
@@ -60,7 +61,13 @@ export default function NotificationBell() {
   const [notice, setNotice] = useState('');
 
   const refresh = useCallback(async () => {
+    const key = JSON.stringify([activityView, serverSearch, moduleFilter, fromDate, toDate]);
+    if (refreshInFlight.current?.key === key && refreshInFlight.current.version === requestVersion.current) return refreshInFlight.current.promise;
+    const request = { key, promise: null };
+    refreshInFlight.current = request;
+    request.promise = (async () => {
     const version = ++requestVersion.current;
+    request.version = version;
     setLoading(true);
     const results = await Promise.allSettled([
       notificationRequest(`/api/project/notifications?meta=1&view=${activityView}&search=${encodeURIComponent(serverSearch)}&module=${encodeURIComponent(moduleFilter)}&from=${fromDate}&to=${toDate}`), notificationRequest(`/api/reapproval/queue?search=${encodeURIComponent(serverSearch)}&module=${encodeURIComponent(moduleFilter)}`), notificationRequest('/api/billing/reminders'), notificationRequest('/api/notifications/panel-work'),
@@ -78,6 +85,9 @@ export default function NotificationBell() {
     if (panels.status === 'fulfilled' && panels.value.success) { setPanelRecords(panels.value.records || []); setPanelWarning((panels.value.warnings || []).join(' ')); }
     else { setPanelRecords([]); setPanelWarning(panels.reason?.message || panels.value?.message || 'Unable to load panel counts.'); }
     setLoading(false);
+    })();
+    try { return await request.promise; }
+    finally { if (refreshInFlight.current === request) refreshInFlight.current = null; }
   }, [activityView, serverSearch, moduleFilter, fromDate, toDate]);
 
   useEffect(() => { refresh(); }, [pathname, refresh]);

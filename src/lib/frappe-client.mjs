@@ -8,6 +8,8 @@
  * field on the ERPNext DocType.
  */
 
+import { isEncryptionTestConnection } from './encryption/developmentClient.mjs';
+
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_ERROR_DETAIL_LENGTH = 280;
 
@@ -28,6 +30,7 @@ function configuredValue(env, name) {
 
 /** Returns true only when all server-side Frappe credentials are present. */
 export function isFrappeConfigured(env = process.env) {
+  if (isEncryptionTestConnection(env)) return false;
   return Boolean(
     configuredValue(env, 'FRAPPE_URL')
       && configuredValue(env, 'FRAPPE_API_KEY')
@@ -40,6 +43,9 @@ export function isFrappeConfigured(env = process.env) {
  * Only HTTPS endpoints without embedded credentials are allowed.
  */
 export function getFrappeBaseUrl(env = process.env) {
+  if (isEncryptionTestConnection(env)) {
+    throw new FrappeClientError('ERPNext delivery is disabled in isolated encryption development mode.', { code: 'FRAPPE_NOT_CONFIGURED' });
+  }
   const raw = configuredValue(env, 'FRAPPE_URL');
   if (!raw) {
     throw new FrappeClientError('ERPNext connection is not configured.', { code: 'FRAPPE_NOT_CONFIGURED' });

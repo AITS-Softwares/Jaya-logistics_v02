@@ -18,12 +18,11 @@ export async function GET(req) {
     const collectionNames = new Set((await mongoose.connection.db.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name));
     const rows = [];
     for (const company of companies) {
-      const counts = {};
-      for (const collectionName of TRANSACTION_COLLECTIONS) {
-        counts[collectionName] = collectionNames.has(collectionName)
+      const counts = Object.fromEntries(await Promise.all(TRANSACTION_COLLECTIONS.map(async collectionName => [
+        collectionName, collectionNames.has(collectionName)
           ? await mongoose.connection.db.collection(collectionName).countDocuments({ companyId: new mongoose.Types.ObjectId(user.companyId), subCompanyId: company._id })
-          : 0;
-      }
+          : 0,
+      ])));
       rows.push({ code: company.code, name: company.name, total: Object.values(counts).reduce((sum, count) => sum + count, 0), counts });
     }
     return NextResponse.json({ groupName: "JAYA GROUP", companies: rows });

@@ -1,6 +1,6 @@
 import { saveNumberedDocument } from '@/lib/saveNumberedDocument';
 import { withBranchAccess } from '@/lib/branchAccess';
-import branchScopePlugin from '@/lib/branchScopePlugin';
+import SavedReport from '@/models/SavedReport';
 import { NextResponse } from "next/server";
 import connectDb from "@/lib/db";
 import mongoose from "mongoose";
@@ -11,30 +11,6 @@ import Customer from "@/models/CustomerModel";
 import Branch from "@/app/api/branches/schema";
 import { getTokenFromHeader, verifyJWT } from "@/lib/auth";
 import { getBilledLrNumbers } from "@/lib/billedLrs";
-
-// Saved Report Schema
-const savedReportSchema = new mongoose.Schema({
-  reportId: { type: String, required: true, unique: true },
-  type: { type: String, required: true }, // product-wise, general, mosaic, detention, cancellation, other
-  billNumber: { type: String, default: "" },
-  subCompanyId: { type: mongoose.Schema.Types.ObjectId, ref: "SubCompany", default: null },
-  subCompanyCode: { type: String, default: "" },
-  issuer: { type: Object, default: {} },
-  clientSnapshot: { type: Object, default: {} },
-  filters: { type: Object, required: true },
-  data: { type: Array, required: true },
-  summary: { type: Object, required: true },
-  totalRecords: { type: Number, default: 0 },
-  selectedRecords: { type: Number, default: 0 },
-  generatedAt: { type: Date, default: Date.now },
-  generatedBy: { type: String, default: "" },
-  companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyUser" }
-});
-
-savedReportSchema.plugin(branchScopePlugin, { model: 'SavedReport' });
-
-const SavedReport = mongoose.models.SavedReport || mongoose.model("SavedReport", savedReportSchema);
 
 // GET - Fetch saved reports
 async function branchHandlerGET(req) {

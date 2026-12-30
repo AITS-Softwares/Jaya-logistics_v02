@@ -8,7 +8,10 @@ export async function getBilledLrNumbers(companyId, type = "product-wise") {
     const col = mongoose.connection.collection("savedreports");
     const cursor = col.find(
         { companyId: new mongoose.Types.ObjectId(String(companyId)), type },
-        { projection: { "data.lrNo": 1 } }
+        // The saved report's business rows are encrypted as one value. Read
+        // and decrypt that value before selecting LR numbers in application
+        // code; MongoDB cannot project a child from encrypted BSON.
+        { projection: { data: 1 } }
     );
     for await (const doc of cursor) {
         (doc.data || []).forEach((row) => { if (row?.lrNo) set.add(row.lrNo); });
