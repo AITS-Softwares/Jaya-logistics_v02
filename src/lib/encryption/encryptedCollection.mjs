@@ -18,16 +18,18 @@ export function createEncryptedCollection({ collection, codec, fields, allowProt
   const arithmetic = createEncryptedArithmetic({ collection, codec, guard });
   const protectedReads = allowProtectedReads ? createProtectedReads({ collection, codec, guard }) : null;
   const protectedWrites = allowProtectedReads ? createProtectedWrites({ collection, codec, guard, fields }) : null;
+  const applicationOptions = new Set(['includeUnapprovedMasters','includeDeleted','allowCancellationWrite','allowHardDelete']);
   const optionNames = new Set(['session', 'signal', 'maxTimeMS', 'comment', 'writeConcern', 'readConcern',
     'readPreference', 'sort', 'skip', 'limit', 'batchSize', 'projection', 'upsert', 'ordered',
     'returnDocument', 'returnOriginal', 'includeResultMetadata', 'collation', 'checkKeys', 'retryWrites',
     'serializeFunctions', 'ignoreUndefined', 'promoteLongs', 'promoteValues', 'promoteBuffers',
-    'useBigInt64', 'bsonRegExp', 'enableUtf8Validation', 'forceServerObjectId', 'maxCommitTimeMS', 'includeUnapprovedMasters']);
+    'useBigInt64', 'bsonRegExp', 'enableUtf8Validation', 'forceServerObjectId', 'maxCommitTimeMS', ...applicationOptions]);
 
   function options(value = {}, { read = false, protectedRead = false } = {}) {
     if (!value || Object.getPrototypeOf(value) !== Object.prototype) throw new Error('Plain collection options are required.');
     for (const name of Object.keys(value)) {
       if (!optionNames.has(name)) throw new Error(`Unsupported encrypted collection option: ${name}`);
+      if (applicationOptions.has(name) && value[name] !== undefined && typeof value[name] !== 'boolean') throw new Error(`${name} must be boolean.`);
     }
     if (value.sort && !protectedRead) guard.assertSort(value.sort);
     if (value.projection && !protectedRead) guard.assertProjection(value.projection);
@@ -37,9 +39,9 @@ export function createEncryptedCollection({ collection, codec, fields, allowProt
       throw new Error('includeResultMetadata must be boolean.');
     }
     const result = { ...value };
-    // Already consumed by the application's approval middleware; never pass
-    // this application-only flag to MongoDB as a command option.
-    delete result.includeUnapprovedMasters;
+    // Mongoose approval/soft-delete/cancellation middleware has already used
+    // these flags. Preserve its resulting filters and send only driver options.
+    for (const name of applicationOptions) delete result[name];
     return result;
   }
 

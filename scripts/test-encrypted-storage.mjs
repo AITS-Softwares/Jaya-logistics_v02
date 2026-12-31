@@ -112,6 +112,22 @@ test('encrypted filters, sort and unsafe options never reach the driver', async 
   assert.equal(f.calls.length, 0);
 });
 
+test('application middleware flags accept booleans and never reach the MongoDB driver', async () => {
+  const f=fixture();
+  const flags={includeDeleted:false,includeUnapprovedMasters:true,allowCancellationWrite:true,allowHardDelete:false};
+  const filter={isDeleted:{$ne:true}};
+  await f.storage.find(filter,{...flags,limit:10}).toArray();
+  assert.deepEqual(f.calls.at(-1),['find',filter,{limit:10}]);
+  await f.storage.countDocuments(filter,flags);
+  assert.deepEqual(f.calls.at(-1),['countDocuments',filter,{}]);
+  await f.storage.updateOne(filter,{$set:{name:'A'}},{...flags,upsert:false});
+  assert.deepEqual(f.calls.at(-1)[1],filter);
+  assert.deepEqual(f.calls.at(-1)[3],{upsert:false});
+  for(const name of Object.keys(flags)){
+    assert.throws(()=>f.storage.find({}, {[name]:'true'}),/must be boolean/);
+  }
+});
+
 test('projections cannot slice ciphertext or introduce computed fields', () => {
   const f = fixture();
   assert.throws(() => f.storage.find({}, { projection: { 'snapshot.rows': 1 } }));
