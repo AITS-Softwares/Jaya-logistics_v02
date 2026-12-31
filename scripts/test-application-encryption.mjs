@@ -6,6 +6,7 @@ import { applicationEncryptionSettings, createEncryptedDatabase, attachEncrypted
 import { applicationPolicyResolver, prepareApplicationEncryptionIndexes } from '../src/lib/encryption/applicationPolicies.mjs';
 import { createProtectedReads } from '../src/lib/encryption/protectedReads.mjs';
 import { createQueryGuard } from '../src/lib/encryption/queryGuard.mjs';
+import softDeletePlugin from '../src/lib/softDelete.js';
 
 // No .env loading, network calls, real credentials or persisted test data.
 // This fixture tests the real Mongoose casting/hydration boundary, while the
@@ -57,6 +58,29 @@ function fixtureProvider() {
   };
 }
 const keyId = new UUID('928f88b4-4f92-47ea-8bce-d963e16df442');
+
+test('Mongoose soft-delete filtering and includeDeleted true/false work with encrypted reads',async()=>{
+  const isolated=new mongoose.Mongoose(),connection=isolated.createConnection();connection.readyState=1;
+  const rows=[],calls=[];
+  const matching=filter=>rows.filter(row=>filter.isDeleted?.$ne===true ? row.isDeleted!==true : true);
+  const native={
+    async insertMany(documents){rows.push(...documents);return{acknowledged:true};},
+    find(filter,options){calls.push({filter,options});const selected=matching(filter);return{async *[Symbol.asyncIterator](){yield* selected;},async close(){}};},
+    async countDocuments(filter,options){calls.push({filter,options});return matching(filter).length;},
+  };
+  const nativeDb={databaseName:'offline_fixture',collection(){return native;}};connection.db=nativeDb;
+  const schema=new isolated.Schema({name:String},{bufferCommands:false,autoCreate:false,autoIndex:false});schema.plugin(softDeletePlugin);
+  const Model=connection.model('LoadingPanel',schema);
+  attachEncryptedMongooseDatabase(connection,createEncryptedDatabase({database:nativeDb,clientEncryption:fixtureProvider(),keyId,resolvePolicy:applicationPolicyResolver(()=>connection.models)}));
+  await Model.collection.insertMany([{_id:new mongoose.Types.ObjectId(),name:'Active',isDeleted:false},{_id:new mongoose.Types.ObjectId(),name:'Deleted',isDeleted:true}]);
+  assert.deepEqual((await Model.find({}).setOptions({includeDeleted:false}).lean()).map(row=>row.name),['Active']);
+  assert.deepEqual(calls.at(-1).filter,{isDeleted:{$ne:true}});assert.equal(Object.hasOwn(calls.at(-1).options,'includeDeleted'),false);
+  assert.deepEqual((await Model.find({}).setOptions({includeDeleted:true}).lean()).map(row=>row.name),['Active','Deleted']);
+  assert.deepEqual(calls.at(-1).filter,{});assert.equal(Object.hasOwn(calls.at(-1).options,'includeDeleted'),false);
+  assert.equal(await Model.countDocuments({}).setOptions({includeDeleted:false}),1);
+  assert.equal(await Model.countDocuments({}).setOptions({includeDeleted:true}),2);
+  connection.readyState=0;
+});
 
 test('existing Mongoose save/find/lean/update paths cross the encrypted driver boundary', async () => {
   const isolated = new mongoose.Mongoose();
